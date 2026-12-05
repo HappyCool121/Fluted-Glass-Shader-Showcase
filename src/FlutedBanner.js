@@ -103,6 +103,14 @@ export class FlutedBanner {
     // Shared fullscreen quad geometry
     this.geometry = new THREE.PlaneGeometry(2, 2);
 
+    const initialColors = Array.isArray(themeConfig.colors) && themeConfig.colors.length >= 2
+      ? themeConfig.colors.slice(0, 8)
+      : [themeConfig.colorLeft, themeConfig.colorMid, themeConfig.colorAccent];
+    const paletteVecs = Array.from({ length: 8 }, (_, idx) => {
+      const hex = initialColors[Math.min(idx, initialColors.length - 1)];
+      return toVec3(hex);
+    });
+
     // PASS 1 Scene: Continuous unbroken animated color waves
     this.backdropScene = new THREE.Scene();
     this.backdropUniforms = {
@@ -124,6 +132,8 @@ export class FlutedBanner {
       u_waveWhite: { value: DEFAULT_GLASS_SETTINGS.waveWhite },
       u_pattern: { value: 0 },
       u_patternParams: { value: new THREE.Vector4(1, 1, 1, 1) },
+      u_palette: { value: paletteVecs },
+      u_paletteCount: { value: initialColors.length },
     };
 
     this.backdropMaterial = new THREE.ShaderMaterial({
@@ -305,6 +315,19 @@ export class FlutedBanner {
     setVec3(this.glassUniforms.u_colorAccent, palette.colorAccent);
     setVec3(this.glassUniforms.u_colorHighlight, palette.colorHighlight);
     setVec3(this.glassUniforms.u_creviceTint, palette.creviceTint);
+
+    const stopList = Array.isArray(palette.colors) && palette.colors.length >= 2
+      ? palette.colors.slice(0, 8)
+      : [palette.colorLeft, palette.colorMid, palette.colorAccent].filter(Boolean);
+    if (stopList.length >= 2) {
+      const vecArr = this.backdropUniforms.u_palette.value;
+      for (let i = 0; i < 8; i += 1) {
+        const hex = stopList[Math.min(i, stopList.length - 1)];
+        const [r, g, b] = hexToSrgbTuple(hex);
+        vecArr[i].set(r, g, b);
+      }
+      this.backdropUniforms.u_paletteCount.value = stopList.length;
+    }
 
     if (typeof palette.washCenter === 'number') {
       this.backdropUniforms.u_washCenter.value = palette.washCenter;

@@ -104,8 +104,40 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
   uniform float u_waveWhite;
   uniform float u_pattern;
   uniform vec4 u_patternParams;
+  uniform vec3 u_palette[8];
+  uniform float u_paletteCount;
 
   ${SIMPLEX_NOISE_GLSL}
+
+  vec3 getPaletteColor(int idx) {
+    if (idx <= 0) return u_palette[0];
+    if (idx == 1) return u_palette[1];
+    if (idx == 2) return u_palette[2];
+    if (idx == 3) return u_palette[3];
+    if (idx == 4) return u_palette[4];
+    if (idx == 5) return u_palette[5];
+    if (idx == 6) return u_palette[6];
+    return u_palette[7];
+  }
+
+  vec3 samplePaletteLinear(float t, float count) {
+    float n = clamp(floor(count + 0.5), 2.0, 8.0);
+    float scaled = clamp(t, 0.0, 1.0) * (n - 1.0);
+    int i0 = int(floor(scaled));
+    int i1 = int(min(n - 1.0, float(i0 + 1)));
+    float f = smoothstep(0.0, 1.0, fract(scaled));
+    return mix(getPaletteColor(i0), getPaletteColor(i1), f);
+  }
+
+  vec3 samplePaletteCyclic(float t, float count, float edgePad) {
+    float n = clamp(floor(count + 0.5), 2.0, 8.0);
+    float scaled = fract(t) * n;
+    int i0 = int(floor(scaled));
+    int i1 = (i0 + 1 >= int(n)) ? 0 : (i0 + 1);
+    float pad = clamp(edgePad, 0.0, 0.42);
+    float f = smoothstep(pad, 1.0 - pad, fract(scaled));
+    return mix(getPaletteColor(i0), getPaletteColor(i1), f);
+  }
 
   vec3 patternSilkWaves(vec2 p, vec2 uv, float t, float whiteAmt, vec3 deepLeft, vec3 deepMid, vec4 params) {
     float waveScale = max(0.25, params.x);
@@ -123,32 +155,36 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     float yn = uv.y;
     float xDiag = xn - (yn - 0.5) * 0.24 + n1 * 0.085 * flowWarp + 0.03 * sin(t * 0.28 + yn * 2.5);
 
-    // Base continuous spatial palette field
-    vec3 col = u_colorLeft;
+    vec3 col;
+    if (abs(u_paletteCount - 3.0) < 0.5) {
+      // Exact classic 3-stop studio hue geography for built-in presets
+      col = u_colorLeft;
 
-    // Transition bridge tint
-    float bridgeMask = smoothstep(0.10, 0.46, xDiag + (yn - 0.35) * 0.20);
-    col = mix(col, u_colorAccent, bridgeMask * 0.42);
+      float bridgeMask = smoothstep(0.10, 0.46, xDiag + (yn - 0.35) * 0.20);
+      col = mix(col, u_colorAccent, bridgeMask * 0.42);
 
-    // Upper-left-center saturated band
-    float midBandX = exp(-pow((xDiag - 0.30) / 0.24, 2.0));
-    float midBandY = smoothstep(-0.15, 0.76, yn + n2 * 0.18 * flowWarp);
-    float midBand = clamp(midBandX * (0.48 + 0.62 * midBandY), 0.0, 1.0);
-    col = mix(col, u_colorMid, midBand * 0.92);
+      float midBandX = exp(-pow((xDiag - 0.30) / 0.24, 2.0));
+      float midBandY = smoothstep(-0.15, 0.76, yn + n2 * 0.18 * flowWarp);
+      float midBand = clamp(midBandX * (0.48 + 0.62 * midBandY), 0.0, 1.0);
+      col = mix(col, u_colorMid, midBand * 0.92);
 
-    // Luminous upper-edge accent breath
-    float topGlow = smoothstep(0.30, 1.02, yn + n2 * 0.12 * flowWarp) * smoothstep(0.72, 0.0, abs(xn - 0.36));
-    col = mix(col, u_colorAccent, topGlow * u_topAccentStrength);
+      float topGlow = smoothstep(0.30, 1.02, yn + n2 * 0.12 * flowWarp) * smoothstep(0.72, 0.0, abs(xn - 0.36));
+      col = mix(col, u_colorAccent, topGlow * u_topAccentStrength);
 
-    // Far-right vibrant accent wave returning diagonally
-    float rightBandX = exp(-pow((xDiag - 0.86) / 0.22, 2.0));
-    float rightBandY = smoothstep(-0.12, 0.78, yn + n1 * 0.16 * flowWarp);
-    float rightBand = clamp(rightBandX * (0.46 + 0.66 * rightBandY), 0.0, 1.0);
-    col = mix(col, u_rightReturnColor, rightBand * 0.92);
+      float rightBandX = exp(-pow((xDiag - 0.86) / 0.22, 2.0));
+      float rightBandY = smoothstep(-0.12, 0.78, yn + n1 * 0.16 * flowWarp);
+      float rightBand = clamp(rightBandX * (0.46 + 0.66 * rightBandY), 0.0, 1.0);
+      col = mix(col, u_rightReturnColor, rightBand * 0.92);
 
-    // Soft bottom-right transition
-    float bottomRightSoft = smoothstep(0.68, 1.02, xn) * smoothstep(0.55, 0.0, yn);
-    col = mix(col, mix(u_colorLeft, u_colorAccent, 0.45), bottomRightSoft * 0.52);
+      float bottomRightSoft = smoothstep(0.68, 1.02, xn) * smoothstep(0.55, 0.0, yn);
+      col = mix(col, mix(u_colorLeft, u_colorAccent, 0.45), bottomRightSoft * 0.52);
+    } else {
+      // Seamless dynamic multi-stop silk sweep across 2 or 4..8 user colors
+      float sweepT = clamp(xDiag * 0.96 + (yn - 0.5) * 0.14 + n2 * 0.07 * flowWarp, 0.0, 1.0);
+      col = samplePaletteLinear(sweepT, u_paletteCount);
+      vec3 crossFlow = samplePaletteCyclic(xDiag * 0.72 + yn * 0.28 + n1 * 0.14 * flowWarp, u_paletteCount, 0.06);
+      col = mix(col, crossFlow, 0.24);
+    }
 
     // Primary sweeping wave crest traveling steadily behind the fixed glass
     float whiteNorm = clamp(whiteAmt / 1.25, 0.0, 1.0);
@@ -165,7 +201,7 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     float w2Trough = smoothstep(0.10, 0.94, -sin(w2Phase));
 
     // Deepen troughs with saturated theme hues (high contrast without muddiness)
-    vec3 troughHue = mix(deepLeft, deepMid, smoothstep(0.18, 0.68, xDiag));
+    vec3 troughHue = mix(col * 0.76 + u_creviceTint * 0.24, mix(deepLeft, deepMid, smoothstep(0.18, 0.68, xDiag)), 0.45);
     col = mix(col, troughHue, clamp(w1Trough * 0.46 * waveContrast, 0.0, 0.85));
     col = mix(col, mix(u_creviceTint, col * 0.78, 0.45), clamp(w2Trough * 0.30 * waveContrast, 0.0, 0.72));
 
@@ -180,7 +216,7 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     float silkHighlight = exp(-pow((ribbonY - 0.15) / silkWidth, 2.0));
     float silkCounter = exp(-pow((ribbonY + 0.55) / 0.26, 2.0));
     col = mix(col, mix(u_colorHighlight, u_colorAccent, 0.30), clamp(silkHighlight * min(0.48, 0.36 * whiteAmt) * ribbonSweep, 0.0, 0.75));
-    col = mix(col, deepMid, clamp(silkCounter * 0.32 * waveContrast * min(ribbonSweep, 1.5), 0.0, 0.70));
+    col = mix(col, mix(deepMid, col * 0.80, 0.40), clamp(silkCounter * 0.32 * waveContrast * min(ribbonSweep, 1.5), 0.0, 0.70));
 
     // Controllable right-center airy lift built gently into the backdrop
     float washScale = mix(0.70, 1.15, whiteNorm);
@@ -203,27 +239,38 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     ) * (0.24 * meshWarp);
     vec2 q = p + warp;
 
-    // Five smooth Lissajous-orbiting color lobes spanning the wide canvas
-    vec2 c1 = vec2(-1.12 + 0.38 * orbitReach * sin(t * 0.34 + ph), 0.20 * orbitReach * cos(t * 0.42 + ph));
-    vec2 c2 = vec2(-0.22 + 0.46 * orbitReach * cos(t * 0.29 + ph * 1.3), 0.24 * orbitReach * sin(t * 0.38 + 1.2));
-    vec2 c3 = vec2(0.54 + 0.44 * orbitReach * sin(t * 0.31 + 2.4), -0.18 * orbitReach * cos(t * 0.44 + ph));
-    vec2 c4 = vec2(1.24 + 0.32 * orbitReach * cos(t * 0.36 + 0.8), 0.22 * orbitReach * sin(t * 0.32 + 2.1));
-    vec2 c5 = vec2(-0.48 + 0.56 * orbitReach * sin(t * 0.24 + 3.1), -0.28 + 0.16 * orbitReach * cos(t * 0.33));
-
+    float n = clamp(floor(u_paletteCount + 0.5), 2.0, 8.0);
     float invSpread2 = 1.0 / (blobSpread * blobSpread);
-    float w1 = exp(-dot(q - c1, q - c1) * 1.15 * invSpread2);
-    float w2 = exp(-dot(q - c2, q - c2) * 1.25 * invSpread2);
-    float w3 = exp(-dot(q - c3, q - c3) * 1.35 * invSpread2);
-    float w4 = exp(-dot(q - c4, q - c4) * 1.20 * invSpread2);
-    float w5 = exp(-dot(q - c5, q - c5) * 1.60 * invSpread2);
+    float densityScale = mix(1.0, 1.55, clamp((n - 2.0) / 6.0, 0.0, 1.0));
 
-    vec3 col = (
-      u_colorLeft * w1 +
-      u_colorMid * w2 +
-      u_colorAccent * w3 +
-      u_rightReturnColor * w4 +
-      mix(deepLeft, deepMid, 0.55) * w5
-    ) / max(0.001, w1 + w2 + w3 + w4 + w5);
+    vec3 colSum = vec3(0.0);
+    float wSum = 0.0;
+
+    // One Lissajous-orbiting Gaussian color lobe per active color stop (2..8)
+    for (int i = 0; i < 8; i++) {
+      float fi = float(i);
+      if (fi >= n) continue;
+      float frac = fi / max(1.0, n - 1.0);
+      float baseX = mix(-1.26, 1.26, frac);
+      float baseY = (mod(fi, 2.0) < 0.5 ? 0.16 : -0.16);
+      float fx = 0.27 + 0.035 * fi;
+      float fy = 0.33 + 0.042 * fi;
+      vec2 center = vec2(
+        baseX + 0.36 * orbitReach * sin(t * fx + ph + fi * 1.45),
+        baseY + 0.20 * orbitReach * cos(t * fy + ph * 0.8 + fi * 1.15)
+      );
+      float w = exp(-dot(q - center, q - center) * (1.18 * densityScale) * invSpread2);
+      colSum += getPaletteColor(i) * w;
+      wSum += w;
+    }
+
+    // Subtle grounding lobe so transitions stay deep and velvety
+    vec2 cGround = vec2(-0.35 + 0.52 * orbitReach * sin(t * 0.23 + 3.1), -0.28 + 0.16 * orbitReach * cos(t * 0.31));
+    float wGround = exp(-dot(q - cGround, q - cGround) * 1.75 * invSpread2) * 0.42;
+    colSum += mix(deepLeft, deepMid, 0.55) * wGround;
+    wSum += wGround;
+
+    vec3 col = colSum / max(0.001, wSum);
 
     // Drifting luminous aurora curtain scaled by Wave White and Aurora Mist
     vec2 cGlow = vec2(0.18 + 0.72 * orbitReach * sin(t * 0.26 + 0.6), 0.12 + 0.22 * orbitReach * cos(t * 0.35));
@@ -259,10 +306,10 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     float fold = 0.5 + 0.5 * sin((pm.x * 1.45 + pm.y * 0.95) + f * (2.15 * foldDensity) + r.y * (0.95 * swirlWarp) - t * 0.36);
     float eddy = clamp(0.5 + 0.5 * r.x, 0.0, 1.0);
 
-    vec3 col = mix(u_colorLeft, u_colorMid, smoothstep(0.10, 0.90, fold));
-    col = mix(col, u_colorAccent, smoothstep(0.32, 0.92, eddy) * 0.64);
-    col = mix(col, u_rightReturnColor, smoothstep(0.42, 0.96, uv.x + f * 0.24) * 0.58);
-    col = mix(col, mix(deepLeft, deepMid, eddy), smoothstep(0.30, 0.02, fold) * 0.44);
+    // Map warped marble field seamlessly across all 2..8 active color stops
+    float marblePhase = uv.x * 0.52 + fold * 0.58 + eddy * 0.32 + f * 0.18 - t * 0.03;
+    vec3 col = samplePaletteCyclic(marblePhase, u_paletteCount, 0.04);
+    col = mix(col, mix(col * 0.78 + u_creviceTint * 0.22, mix(deepLeft, deepMid, eddy), 0.45), smoothstep(0.28, 0.02, fold) * 0.42);
 
     // Sweeping marbled highlight veins scaled by Wave White and Vein Glow
     float veinField = abs(sin(f * (2.55 * foldDensity) + r.x * (1.15 * swirlWarp) + pm.x * 0.85 - t * 0.30));
@@ -289,24 +336,14 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     float undulate = (0.22 * sin(vS * 2.4 - t * 0.48 + ph)
       + 0.11 * snoise(vec2(uS * 0.95, vS * 1.15 - t * 0.20))) * waveWiggle;
     float bandCoord = (uS + undulate) * (1.48 * stripeScale) - t * 0.28 + ph * 0.35;
-    float cyc = fract(bandCoord);
 
-    // Adjustable transition crispness between the 4 palette stops
-    float edgePad = mix(0.0, 0.08, clamp((bandContrast - 0.2) / 1.8, 0.0, 1.0));
-    vec3 col;
-    if (cyc < 0.25) {
-      col = mix(u_colorLeft, u_colorMid, smoothstep(edgePad, 0.25 - edgePad, cyc));
-    } else if (cyc < 0.50) {
-      col = mix(u_colorMid, u_colorAccent, smoothstep(0.25 + edgePad, 0.50 - edgePad, cyc));
-    } else if (cyc < 0.75) {
-      col = mix(u_colorAccent, u_rightReturnColor, smoothstep(0.50 + edgePad, 0.75 - edgePad, cyc));
-    } else {
-      col = mix(u_rightReturnColor, u_colorLeft, smoothstep(0.75 + edgePad, 1.0 - edgePad, cyc));
-    }
+    // Seamless cyclic band interpolation across all 2..8 active colors
+    float edgePad = mix(0.0, 0.32, clamp((bandContrast - 0.2) / 1.8, 0.0, 1.0));
+    vec3 col = samplePaletteCyclic(bandCoord, u_paletteCount, edgePad);
 
     // Subtle rich trough shading + sleek luminous stripe highlights
-    float ridge = sin(bandCoord * 6.2831 * 2.0);
-    col = mix(col, mix(deepLeft, deepMid, uv.x), clamp(smoothstep(0.15, 0.95, -ridge) * 0.30 * bandContrast, 0.0, 0.68));
+    float ridge = sin(bandCoord * 6.2831 * max(2.0, u_paletteCount * 0.5));
+    col = mix(col, mix(col * 0.78 + u_creviceTint * 0.22, mix(deepLeft, deepMid, uv.x), 0.38), clamp(smoothstep(0.15, 0.95, -ridge) * 0.28 * bandContrast, 0.0, 0.65));
 
     float stripeGlow = smoothstep(mix(0.78, 0.30, whiteNorm), 0.98, ridge);
     col = mix(col, mix(u_colorHighlight, u_colorAccent, 0.30), clamp(stripeGlow * min(0.68, 0.50 * whiteAmt) * (0.55 + 0.45 * bandContrast), 0.0, 0.80));
@@ -334,10 +371,11 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     float haloA = exp(-dA * dA * 2.1);
     float haloB = exp(-dB * dB * 1.9);
 
-    vec3 col = mix(u_colorLeft, u_colorMid, smoothstep(0.15, 0.85, ringA));
-    col = mix(col, u_rightReturnColor, smoothstep(0.18, 0.88, ringB) * 0.62);
-    col = mix(col, u_colorAccent, clamp((haloA * 0.55 + haloB * 0.72) * (0.5 + 0.5 * coreGlow), 0.0, 1.0));
-    col = mix(col, mix(deepLeft, deepMid, 0.5), smoothstep(0.45, 0.05, ringA * 0.6 + ringB * 0.4) * 0.34);
+    vec3 bloomA = samplePaletteCyclic(dA * (0.64 * ringScale) - t * 0.11, u_paletteCount, 0.04);
+    vec3 bloomB = samplePaletteCyclic(dB * (0.58 * ringScale) - t * 0.09 + 0.38, u_paletteCount, 0.04);
+    float mixWeight = clamp(haloB / max(0.001, haloA + haloB), 0.18, 0.82);
+    vec3 col = mix(bloomA, bloomB, mixWeight);
+    col = mix(col, mix(col * 0.78 + u_creviceTint * 0.22, mix(deepLeft, deepMid, 0.5), 0.4), smoothstep(0.45, 0.05, ringA * 0.6 + ringB * 0.4) * 0.30);
 
     // Radiant concentric ring peaks & core glow scaled by Wave White and Core Glow
     float peak = max(

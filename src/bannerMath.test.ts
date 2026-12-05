@@ -4,6 +4,8 @@ import {
   DEFAULT_GLASS_SETTINGS,
   DEFAULT_PATTERN_ID,
   DEFAULT_REFRACTION,
+  MAX_PALETTE_COLORS,
+  MIN_PALETTE_COLORS,
   PATTERN_CONTROL_SPECS,
   PATTERN_IDS,
   clampGlassSettings,
@@ -13,6 +15,7 @@ import {
   createInitialPatternParamsMap,
   degreesToRadians,
   deriveCustomPalette,
+  deriveMultiColorPalette,
   estimateFluteCount,
   fluteCountToFreq,
   formatAngleLabel,
@@ -22,9 +25,11 @@ import {
   formatSpeedLabel,
   generateHarmoniousPalette,
   normalizePatternId,
+  parseHexColorInput,
   parseShowcaseQuery,
   radiansToDegrees,
   serializePatternParams,
+  suggestNextPaletteColor,
 } from './bannerMath';
 import { PATTERNS, PATTERN_BY_ID, SHARED_GEOMETRY, THEMES, THEME_BY_ID, hexToSrgbTuple } from './themes.js';
 
@@ -268,4 +273,39 @@ test('PATTERN_CONTROL_SPECS and pattern param helpers enforce per-pattern bounds
     foldDensity: 0.8,
     veinGlow: 1.2,
   });
+});
+
+test('parseHexColorInput, deriveMultiColorPalette, suggestNextPaletteColor, and variable-count randomizer', () => {
+  assert.equal(parseHexColorInput('#ff5c8a'), '#FF5C8A');
+  assert.equal(parseHexColorInput('38bdf8'), '#38BDF8');
+  assert.equal(parseHexColorInput('#f6a'), '#FF66AA');
+  assert.equal(parseHexColorInput('f6a', false), null);
+  assert.equal(parseHexColorInput('#zzzzzz'), null);
+
+  const fiveStop = deriveMultiColorPalette(
+    ['#ff5c8a', '38bdf8', '#facc15', '34d399', '#a855f7'],
+    '#fff',
+  );
+  assert.equal(fiveStop.colors.length, 5);
+  assert.equal(fiveStop.colorHighlight, '#FFFFFF');
+  assert.equal(hexToSrgbTuple(fiveStop.creviceTint).length, 3);
+  assert.equal(hexToSrgbTuple(fiveStop.rightReturnColor).length, 3);
+
+  const clampedMin = deriveMultiColorPalette(['#ff0000'], '#ffffff');
+  assert.equal(clampedMin.colors.length, MIN_PALETTE_COLORS);
+
+  const clampedMax = deriveMultiColorPalette(
+    ['#111111', '#222222', '#333333', '#444444', '#555555', '#666666', '#777777', '#888888', '#999999'],
+    '#ffffff',
+  );
+  assert.equal(clampedMax.colors.length, MAX_PALETTE_COLORS);
+
+  const nextStop = suggestNextPaletteColor(['#7B64FA', '#7D74FF', '#A6EEFF']);
+  assert.ok(parseHexColorInput(nextStop) !== null);
+
+  const randomSix = generateHarmoniousPalette(99, 6);
+  assert.equal(randomSix.colors.length, 6);
+  for (const hex of randomSix.colors) {
+    assert.equal(hexToSrgbTuple(hex).length, 3);
+  }
 });

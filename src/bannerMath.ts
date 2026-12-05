@@ -70,7 +70,11 @@ export const PATTERN_CONTROL_SPECS: Record<
   ],
 };
 
+export const MIN_PALETTE_COLORS = 2;
+export const MAX_PALETTE_COLORS = 8;
+
 export interface CustomPalette {
+  colors: string[];
   colorLeft: string;
   colorMid: string;
   colorAccent: string;
@@ -332,14 +336,29 @@ export function serializePatternParams(
   };
 }
 
-function normalizeHex(hex: string, fallback = '#7B64FA'): string {
-  const clean = String(hex || '')
+/**
+ * Parse a manually typed hex string (#RRGGBB, RRGGBB, or optionally #RGB / RGB shorthand).
+ * Returns normalized uppercase #RRGGBB or null if invalid/incomplete.
+ */
+export function parseHexColorInput(raw: string, allowShorthand = true): string | null {
+  const clean = String(raw || '')
     .trim()
     .replace(/^#/, '');
   if (/^[0-9a-fA-F]{6}$/.test(clean)) {
     return `#${clean.toUpperCase()}`;
   }
-  return fallback;
+  if (allowShorthand && /^[0-9a-fA-F]{3}$/.test(clean)) {
+    const expanded = clean
+      .split('')
+      .map((ch) => ch + ch)
+      .join('');
+    return `#${expanded.toUpperCase()}`;
+  }
+  return null;
+}
+
+function normalizeHex(hex: string, fallback = '#7B64FA'): string {
+  return parseHexColorInput(hex, true) || fallback;
 }
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -397,28 +416,53 @@ function hslToHex(hDeg: number, s: number, l: number): string {
 
 /**
  * Derive balanced supporting shader colors (rightReturnColor and creviceTint)
- * from 4 user-chosen palette colors so glass seams stay vibrantly tinted in any hue.
+ * from 2 to 8 user-chosen wave colors plus a dedicated highlight stop.
  */
-export function deriveCustomPalette(
-  primary: string,
-  secondary: string,
-  accent: string,
+export function deriveMultiColorPalette(
+  inputColors: readonly string[],
   highlight: string,
 ): CustomPalette {
-  const colorLeft = normalizeHex(primary, '#7B64FA');
-  const colorMid = normalizeHex(secondary, '#7D74FF');
-  const colorAccent = normalizeHex(accent, '#A6EEFF');
+  const cleaned = inputColors
+    .map((c) => parseHexColorInput(c, true))
+    .filter((c): c is string => c !== null)
+    .slice(0, MAX_PALETTE_COLORS);
+
+  while (cleaned.length < MIN_PALETTE_COLORS) {
+    cleaned.push(cleaned.length === 0 ? '#7B64FA' : '#7D74FF');
+  }
+
+  const colorLeft = cleaned[0];
+  const colorMid = cleaned[Math.min(1, cleaned.length - 1)];
+  const colorAccent = cleaned[cleaned.length - 1];
   const colorHighlight = normalizeHex(highlight, '#FAFEFF');
 
-  const [r1, g1, b1] = hexToRgb(colorLeft);
-  const [r2, g2, b2] = hexToRgb(colorMid);
+  const last = hexToRgb(cleaned[cleaned.length - 1]);
+  const prev = hexToRgb(cleaned[Math.max(0, cleaned.length - 2)]);
+  const rightReturnColor = rgbToHex(
+    last[0] * 0.72 + prev[0] * 0.28,
+    last[1] * 0.72 + prev[1] * 0.28,
+    last[2] * 0.72 + prev[2] * 0.28,
+  );
 
-  const rightReturnColor = rgbToHex(r2 * 0.78 + r1 * 0.22, g2 * 0.78 + g1 * 0.22, b2 * 0.78 + b1 * 0.22);
-
-  const [mh, ms, ml] = rgbToHsl((r1 + r2) * 0.5, (g1 + g2) * 0.5, (b1 + b2) * 0.5);
-  const creviceTint = hslToHex(mh, Math.min(0.88, Math.max(0.32, ms * 1.06)), Math.max(0.36, Math.min(0.68, ml * 0.84)));
+  let sumR = 0;
+  let sumG = 0;
+  let sumB = 0;
+  for (const hex of cleaned) {
+    const [r, g, b] = hexToRgb(hex);
+    sumR += r;
+    sumG += g;
+    sumB += b;
+  }
+  const n = cleaned.length;
+  const [mh, ms, ml] = rgbToHsl(sumR / n, sumG / n, sumB / n);
+  const creviceTint = hslToHex(
+    mh,
+    Math.min(0.88, Math.max(0.36, ms * 1.12)),
+    Math.max(0.36, Math.min(0.66, ml * 0.84)),
+  );
 
   return {
+    colors: cleaned,
     colorLeft,
     colorMid,
     colorAccent,
@@ -429,9 +473,51 @@ export function deriveCustomPalette(
 }
 
 /**
- * Generate a fresh harmonious 4-color studio pastel palette matching the showcase aesthetic.
+ * Derive balanced supporting shader colors from 4 classic stops (Primary, Secondary, Accent, Highlight).
  */
-export function generateHarmoniousPalette(seed?: number): CustomPalette {
+export function deriveCustomPalette(
+  primary: string,
+  secondary: string,
+  accent: string,
+  highlight: string,
+): CustomPalette {
+  return deriveMultiColorPalette([primary, secondary, accent], highlight);
+}
+
+/**
+ * Suggest a fresh complementary studio pastel color based on the existing color stops.
+ */
+export function suggestNextPaletteColor(existingColors: readonly string[]): string {
+  if (!existingColors.length) return '#7B64FA';
+  const hues = existingColors
+    .map((hex) => rgbToHsl(...hexToRgb(normalizeHex(hex)))[0])
+    .sort((a, b) => a - b);
+
+  // Pick midpoint of the largest hue gap on the 360° color wheel so the new stop stands out harmoniously
+  let bestHue = (hues[hues.length - 1] + 137.5) % 360;
+  if (hues.length >= 2) {
+    let maxGap = -1;
+    for (let i = 0; i < hues.length; i += 1) {
+      const a = hues[i];
+      const b = i === hues.length - 1 ? hues[0] + 360 : hues[i + 1];
+      const gap = b - a;
+      if (gap > maxGap) {
+        maxGap = gap;
+        bestHue = (a + gap * 0.5) % 360;
+      }
+    }
+  } else {
+    bestHue = (hues[0] + 68) % 360;
+  }
+
+  return hslToHex(bestHue, 0.84, 0.72);
+}
+
+/**
+ * Generate a fresh harmonious studio pastel palette with N wave colors (2..8) plus a matching Highlight.
+ */
+export function generateHarmoniousPalette(seed?: number, colorCount = 3): CustomPalette {
+  const count = Math.max(MIN_PALETTE_COLORS, Math.min(MAX_PALETTE_COLORS, Math.round(colorCount)));
   const unit = seed !== undefined && Number.isFinite(seed)
     ? Math.abs(Math.sin(seed * 12.9898) * 43758.5453) % 1
     : Math.random();
@@ -440,15 +526,20 @@ export function generateHarmoniousPalette(seed?: number): CustomPalette {
     : Math.random();
 
   const baseHue = unit * 360;
-  const spread = 42 + unit2 * 56;
-  const accentOffset = spread * 1.35 + 24;
+  const totalArc = count <= 3 ? 95 + unit2 * 70 : Math.min(315, 130 + count * 28 + unit2 * 40);
+  const colors: string[] = [];
 
-  const primary = hslToHex(baseHue, 0.84, 0.67);
-  const secondary = hslToHex(baseHue + spread, 0.86, 0.68);
-  const accent = hslToHex(baseHue + accentOffset, 0.82, 0.86);
-  const highlight = hslToHex(baseHue + spread * 0.5, 0.65, 0.985);
+  for (let i = 0; i < count; i += 1) {
+    const frac = count === 1 ? 0 : i / (count - 1);
+    const hue = baseHue + frac * totalArc;
+    const isLightStop = i === count - 1 && count <= 4;
+    const sat = isLightStop ? 0.82 : 0.84;
+    const light = isLightStop ? 0.85 : 0.66 + (i % 2) * 0.06;
+    colors.push(hslToHex(hue, sat, light));
+  }
 
-  return deriveCustomPalette(primary, secondary, accent, highlight);
+  const highlight = hslToHex(baseHue + totalArc * 0.45, 0.65, 0.985);
+  return deriveMultiColorPalette(colors, highlight);
 }
 
 /**
