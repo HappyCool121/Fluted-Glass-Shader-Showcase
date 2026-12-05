@@ -387,6 +387,101 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     return col;
   }
 
+  vec3 patternSolarCaustics(vec2 p, vec2 uv, float t, float whiteAmt, vec3 deepLeft, vec3 deepMid, vec4 params) {
+    float cScale = max(0.3, params.x);
+    float shimmer = max(0.0, params.y);
+    float webContrast = max(0.15, params.z);
+    float filGlow = max(0.0, params.w);
+
+    float ph = u_phaseOffset * 6.2831;
+    float whiteNorm = clamp(whiteAmt / 1.25, 0.0, 1.0);
+    vec2 pc = p * (1.25 * cScale);
+
+    vec2 w1 = vec2(
+      snoise(pc * 0.85 + vec2(t * 0.16 + ph, -t * 0.12)),
+      snoise(pc * 0.85 + vec2(-t * 0.14 + 3.7, t * 0.15 + ph))
+    ) * (0.48 * shimmer);
+    vec2 pcW = pc + w1;
+
+    // Intersecting rotated wave lattices forming luminous water-caustic webs
+    float latA = abs(sin(pcW.x * 2.3 + pcW.y * 1.7 - t * 0.52) + cos(pcW.x * 1.4 - pcW.y * 2.5 + t * 0.44));
+    float latB = abs(sin(pcW.x * 1.9 - pcW.y * 2.1 + t * 0.48 + 1.4) + cos(pcW.x * 2.4 + pcW.y * 1.3 - t * 0.38));
+    float causticNet = 1.0 - clamp(min(latA, latB) * 0.72, 0.0, 1.0);
+    float filament = pow(causticNet, mix(3.4, 1.6, clamp((webContrast - 0.2) / 1.8, 0.0, 1.0)));
+
+    float tidePhase = uv.x * 0.72 + w1.x * 0.35 + causticNet * 0.28 - t * 0.04;
+    vec3 col = samplePaletteCyclic(tidePhase, u_paletteCount, 0.05);
+    col = mix(col, mix(col * 0.75 + u_creviceTint * 0.25, mix(deepLeft, deepMid, uv.x), 0.42), clamp((1.0 - causticNet) * 0.38 * webContrast, 0.0, 0.72));
+
+    float brightWeb = smoothstep(mix(0.46, 0.18, whiteNorm), 0.96, filament);
+    col = mix(col, mix(u_colorHighlight, u_colorAccent, 0.24), clamp(brightWeb * min(0.82, 0.56 * whiteAmt) * filGlow, 0.0, 0.88));
+    return col;
+  }
+
+  vec3 patternSpiralVortex(vec2 p, vec2 uv, float t, float whiteAmt, vec3 deepLeft, vec3 deepMid, vec4 params) {
+    float arms = max(1.0, floor(params.x + 0.5));
+    float twist = max(0.0, params.y);
+    float vWarp = max(0.0, params.z);
+    float coreGlow = max(0.0, params.w);
+
+    float ph = u_phaseOffset * 6.2831;
+    float whiteNorm = clamp(whiteAmt / 1.25, 0.0, 1.0);
+
+    vec2 center = vec2(0.28 * sin(t * 0.26 + ph), 0.12 * cos(t * 0.32 + ph));
+    vec2 dp = (p - center) * vec2(0.82, 1.15);
+    float nSwirl = snoise(dp * 1.25 + vec2(t * 0.14, -t * 0.11)) * (0.35 * vWarp);
+    float r = length(dp);
+    float theta = atan(dp.y, dp.x);
+
+    float spiralPhase = (theta / 6.283185) * arms + r * (0.95 * twist) + nSwirl - t * 0.14;
+    vec3 col = samplePaletteCyclic(spiralPhase, u_paletteCount, 0.04);
+
+    float armWave = 0.5 + 0.5 * sin(spiralPhase * 6.283185);
+    col = mix(col, mix(col * 0.76 + u_creviceTint * 0.24, mix(deepLeft, deepMid, 0.5), 0.4), smoothstep(0.45, 0.05, armWave) * 0.32);
+
+    float armRidge = smoothstep(mix(0.82, 0.38, whiteNorm), 0.99, armWave);
+    float coreHalo = exp(-r * r * 3.6);
+    col = mix(col, mix(u_colorHighlight, u_colorAccent, 0.24), clamp((armRidge * 0.48 + coreHalo * 0.65) * min(1.2, whiteAmt) * coreGlow, 0.0, 0.85));
+    return col;
+  }
+
+  vec3 patternChromaticDunes(vec2 p, vec2 uv, float t, float whiteAmt, vec3 deepLeft, vec3 deepMid, vec4 params) {
+    float duneHeight = max(0.15, params.x);
+    float hCurve = max(0.25, params.y);
+    float softness = max(0.08, params.z);
+    float ridgeGlow = max(0.0, params.w);
+
+    float ph = u_phaseOffset * 6.2831;
+    float whiteNorm = clamp(whiteAmt / 1.25, 0.0, 1.0);
+    float n = clamp(floor(u_paletteCount + 0.5), 2.0, 8.0);
+
+    // Base sky tint from first stop
+    vec3 col = getPaletteColor(0);
+    float edgeBlur = mix(0.015, 0.14, clamp(softness / 2.0, 0.0, 1.0));
+
+    // Parallax-layered undulating horizon strata from top to bottom
+    for (int i = 1; i < 8; i++) {
+      float fi = float(i);
+      if (fi >= n) continue;
+      float baseH = 1.0 - (fi / n);
+      float drift = t * (0.16 + 0.05 * fi) * (mod(fi, 2.0) < 0.5 ? 1.0 : -1.0);
+      float wave = (0.095 * sin(p.x * (1.55 * hCurve) + drift + fi * 1.7 + ph)
+        + 0.052 * snoise(vec2(p.x * (0.95 * hCurve) + drift * 0.4, fi * 2.1))) * duneHeight;
+      float horizonY = baseH + wave;
+
+      float dist = horizonY - uv.y;
+      float layerMask = smoothstep(-edgeBlur, edgeBlur, dist);
+      vec3 layerCol = getPaletteColor(i);
+      vec3 shadedLayer = mix(layerCol, mix(layerCol * 0.82 + u_creviceTint * 0.18, deepMid, 0.35), clamp(dist * 1.4, 0.0, 0.45));
+      col = mix(col, shadedLayer, layerMask);
+
+      // Sunlit silk highlight crest right along each dune ridge
+      float ridge = exp(-pow(dist / max(0.016, edgeBlur * 0.72), 2.0));
+      col = mix(col, mix(u_colorHighlight, layerCol, 0.25), clamp(ridge * min(0.75, 0.46 * whiteAmt) * ridgeGlow, 0.0, 0.75));
+    }
+    return col;
+  }
+
   void main() {
     vec2 p = (vUv - 0.5) * vec2(u_aspect, 1.0);
     float t = u_time;
@@ -405,8 +500,14 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
       col = patternLiquidMarble(p, vUv, t, whiteAmt, deepLeft, deepMid, u_patternParams);
     } else if (u_pattern < 3.5) {
       col = patternPrismaticStripes(p, vUv, t, whiteAmt, deepLeft, deepMid, u_patternParams);
-    } else {
+    } else if (u_pattern < 4.5) {
       col = patternRadialBloom(p, vUv, t, whiteAmt, deepLeft, deepMid, u_patternParams);
+    } else if (u_pattern < 5.5) {
+      col = patternSolarCaustics(p, vUv, t, whiteAmt, deepLeft, deepMid, u_patternParams);
+    } else if (u_pattern < 6.5) {
+      col = patternSpiralVortex(p, vUv, t, whiteAmt, deepLeft, deepMid, u_patternParams);
+    } else {
+      col = patternChromaticDunes(p, vUv, t, whiteAmt, deepLeft, deepMid, u_patternParams);
     }
 
     // Anti-banding dither on raw backdrop pass
@@ -432,6 +533,9 @@ export const FLUTED_GLASS_FRAGMENT_SHADER = /* glsl */ `
   uniform float u_freq;
   uniform float u_curvature;
   uniform float u_phaseOffset;
+  uniform float u_glassPattern;
+  uniform float u_glassType;
+  uniform float u_patternShape;
   uniform float u_refraction;
   uniform float u_ribCurve;
   uniform float u_divisionStrength;
@@ -499,6 +603,68 @@ export const FLUTED_GLASS_FRAGMENT_SHADER = /* glsl */ `
     return c0 * 0.36 + (c1 + c2) * 0.22 + (c3 + c4) * 0.10;
   }
 
+  // Evaluate 3D cross-sectional optical profile for a single rib axis given u_glassType (0..3)
+  void evalGlassProfile(
+    float t,
+    float fw,
+    float ribCurve,
+    float glassType,
+    out float nxOut,
+    out float bevelL,
+    out float bevelR,
+    out float seamOut,
+    out float edgeShadowOut
+  ) {
+    float curveT = clamp((ribCurve - 0.5) / 2.0, 0.0, 1.0);
+    float curveScale = clamp(0.68 + 0.30 * ribCurve, 0.75, 1.35);
+
+    float leftSeam = smoothstep(0.0, max(0.036, fw * 2.0), t);
+    float rightEdge = smoothstep(1.0, 1.0 - max(0.020, fw * 1.6), t);
+    seamOut = leftSeam * rightEdge;
+    edgeShadowOut = smoothstep(0.0, 0.10, t) * smoothstep(1.0, 0.93, t);
+
+    if (glassType < 0.5) {
+      // 0: Reeded Convex — shingled cylindrical glass rod
+      float s = pow(clamp(t, 0.0001, 1.0), mix(0.84, 0.56, curveT));
+      float nx = mix(-0.88, 0.96, s);
+      float spanL = mix(0.11, 0.24, curveT);
+      float spanR = mix(0.86, 0.72, curveT);
+      bevelL = 1.0 - smoothstep(0.0, spanL, t);
+      bevelR = smoothstep(spanR, 1.0, t);
+      nx = mix(nx, -0.992, bevelL * clamp(0.48 * ribCurve, 0.25, 0.90));
+      nx = mix(nx, 0.994, bevelR * clamp(0.40 * ribCurve, 0.20, 0.85));
+      nxOut = clamp(nx * curveScale, -0.994, 0.995);
+    } else if (glassType < 1.5) {
+      // 1: Concave Fluted — inverted carved channel with crisp outer ridges
+      float centered = t * 2.0 - 1.0;
+      float shaped = sign(centered) * pow(abs(centered), mix(1.18, 0.68, curveT));
+      float nx = -shaped * 0.94;
+      bevelL = 1.0 - smoothstep(0.0, 0.18, t);
+      bevelR = smoothstep(0.82, 1.0, t);
+      nx = mix(nx, 0.985, bevelL * clamp(0.42 * ribCurve, 0.20, 0.85));
+      nx = mix(nx, -0.985, bevelR * clamp(0.42 * ribCurve, 0.20, 0.85));
+      nxOut = clamp(nx * curveScale, -0.994, 0.994);
+    } else if (glassType < 2.5) {
+      // 2: Faceted Prism — crisp flat angled triangular crystal facets meeting at t = 0.5
+      float side = t < 0.5 ? -1.0 : 1.0;
+      float apexSoft = smoothstep(0.5 - max(0.025, fw * 1.8), 0.5 + max(0.025, fw * 1.8), t);
+      float nx = mix(-0.84, 0.84, apexSoft);
+      bevelL = exp(-pow((t - 0.5) / 0.045, 2.0));
+      bevelR = (1.0 - smoothstep(0.0, 0.08, t)) + smoothstep(0.92, 1.0, t);
+      nxOut = clamp(nx * curveScale + side * 0.06, -0.99, 0.99);
+      float apexSeam = 1.0 - 0.35 * exp(-pow((t - 0.5) / max(0.018, fw * 1.6), 2.0));
+      seamOut *= apexSeam;
+    } else {
+      // 3: Soft Pillow — smooth continuous sinusoidal wave glass with minimal seam cut
+      float nx = -sin(t * 6.283185) * 0.86;
+      bevelL = pow(max(0.0, -sin(t * 6.283185)), 2.0) * 0.65;
+      bevelR = pow(max(0.0, sin(t * 6.283185)), 2.0) * 0.65;
+      nxOut = clamp(nx * curveScale, -0.985, 0.985);
+      seamOut = mix(0.76, 1.0, seamOut);
+      edgeShadowOut = mix(0.86, 1.0, edgeShadowOut);
+    }
+  }
+
   void main() {
     // Bypass directly to raw Pass 1 continuous animated canvas when Glass Overlay is toggled OFF
     if (u_glassEnabled < 0.5) {
@@ -511,12 +677,12 @@ export const FLUTED_GLASS_FRAGMENT_SHADER = /* glsl */ `
     float divAmt = clamp(u_divisionStrength, 0.0, 2.0);
     float hlAmt = clamp(u_highlightStrength, 0.0, 2.0);
     float frostAmt = clamp(u_frost, 0.0, 2.5);
+    float shapeParam = clamp(u_patternShape, 0.2, 2.5);
     vec2 p = (vUv - 0.5) * vec2(u_aspect, 1.0);
 
     // ------------------------------------------------------------------
-    // Stage 1: Stationary Curved Glass Splines
+    // Stage 1: Glass Pattern Layout (0:C-Curve, 1:S-Curve, 2:Straight, 3:Chevron, 4:Waffle, 5:Concentric)
     // ------------------------------------------------------------------
-    // Optional Preview UI Card perimeter Liquid Glass bezel lens
     float cardBox = sdRoundedBox(p - vec2(0.0, -0.09), vec2(0.56, 0.38), 0.075);
     float cardBezel = exp(-pow(cardBox / 0.045, 2.0)) * u_cardLens * clamp(refractAmt, 0.3, 1.5);
     vec2 cardGrad = normalize(p - vec2(0.0, -0.09) + vec2(0.0001));
@@ -526,74 +692,129 @@ export const FLUTED_GLASS_FRAGMENT_SHADER = /* glsl */ `
 
     float ct = cos(u_angle);
     float st = sin(u_angle);
+    vec2 baseU = vec2(ct, st);
+    vec2 baseV = vec2(-st, ct);
 
-    // Stationary rotated flute coordinates (NO time drift — architectural fixed glass pane!)
-    float u = pGlass.x * ct + pGlass.y * st;
-    float v = -pGlass.x * st + pGlass.y * ct;
+    float u = dot(pGlass, baseU);
+    float v = dot(pGlass, baseV);
 
-    // Concave macro-curvature toward bottom-left (~27° average slant, ~12 visible ribs)
-    float leftWeight = smoothstep(1.30, -1.65, pGlass.x);
-    float pyCentered = pGlass.y + 0.16;
-    float bow = (u_curvature * pyCentered * pyCentered + 0.026 * sin(v * 2.1 + 0.25)) * (0.34 + 0.66 * leftWeight);
-    float uWarped = u + bow;
+    vec2 axisU = baseU;
+    vec2 axisV = baseV;
+    float phase = 0.0;
+    float alongCoord = v;
+    float fluteId = 0.0;
+    float t = 0.0;
 
-    // Stationary spline phase (purely geometric, decoupled from background motion)
-    float phase = uWarped * u_freq + u_phaseOffset;
-    float fluteId = floor(phase);
-    float t = fract(phase); // 0 = left glass overlap edge, 1 = right glass overlap edge
-
-    // ------------------------------------------------------------------
-    // Stage 2: Thick Curved Cylindrical Glass Spline Optical Normals
-    // ------------------------------------------------------------------
-    float fw = max(fwidth(phase), 0.0018);
-
-    // Asymmetric shingled convex glass cross-section shaped by u_ribCurve:
-    // Higher ribCurve deepens the cylindrical cross-section & bevel wrap-around so
-    // each glass division reads as a thicker, rounder sculpted lens rod.
+    float nxFlute = 0.0;
+    float nyFlute = 0.0;
+    float nzFlute = 1.0;
+    float leftBevelCurve = 0.0;
+    float rightBevelCurve = 0.0;
+    float seam = 1.0;
+    float edgeShadow = 1.0;
+    vec2 nScreenXY = vec2(0.0);
     float curveT = clamp((ribCurve - 0.5) / 2.0, 0.0, 1.0);
-    float s = pow(clamp(t, 0.0001, 1.0), mix(0.84, 0.56, curveT));
-    float nxFlute = mix(-0.88, 0.96, s);
-
-    float bevelSpanL = mix(0.11, 0.24, curveT);
-    float bevelSpanR = mix(0.86, 0.72, curveT);
-    float leftBevelCurve = 1.0 - smoothstep(0.0, bevelSpanL, t);
-    float rightBevelCurve = smoothstep(bevelSpanR, 1.0, t);
-    nxFlute = mix(nxFlute, -0.992, leftBevelCurve * clamp(0.48 * ribCurve, 0.25, 0.90));
-    nxFlute = mix(nxFlute, 0.994, rightBevelCurve * clamp(0.40 * ribCurve, 0.20, 0.85));
-
-    float curveScale = clamp(0.68 + 0.30 * ribCurve, 0.75, 1.35);
-    nxFlute = clamp(nxFlute * curveScale, -0.994, 0.995);
-
-    // Subtle static cast-glass surface variation along each spline
-    float glassUndulation = 0.065 * sin(v * 2.2 + fluteId * 0.95);
-    float nyFlute = glassUndulation;
     float zTighten = mix(0.76, 0.94, curveT);
-    float nzFlute = sqrt(max(0.035, 1.0 - min(0.965, nxFlute * nxFlute * zTighten + nyFlute * nyFlute)));
 
-    // Transform spline normal into screen space for true 2D Snell ray refraction
-    vec2 nScreenXY = vec2(
-      nxFlute * ct - nyFlute * st,
-      nxFlute * st + nyFlute * ct
-    );
+    if (u_glassPattern < 0.5) {
+      // 0: C-Curve — classic concave arched architectural flutes
+      float leftWeight = smoothstep(1.30, -1.65, pGlass.x);
+      float pyShift = mix(-0.12, 0.34, clamp((shapeParam - 0.2) / 2.3, 0.0, 1.0));
+      float pyCentered = pGlass.y + pyShift;
+      float bow = (u_curvature * pyCentered * pyCentered + 0.026 * sin(v * 2.1 + 0.25)) * (0.34 + 0.66 * leftWeight);
+      phase = (u + bow) * u_freq + u_phaseOffset;
+    } else if (u_glassPattern < 1.5) {
+      // 1: S-Curve — flowing serpentine S-wave glass splines
+      float sFreq = 2.6 * shapeParam;
+      float sAmp = max(0.02, u_curvature * 1.35);
+      float waveOffset = sAmp * sin(v * sFreq + 0.35);
+      float slope = sAmp * sFreq * cos(v * sFreq + 0.35);
+      phase = (u + waveOffset) * u_freq + u_phaseOffset;
+      axisU = normalize(baseU + slope * baseV);
+      axisV = vec2(-axisU.y, axisU.x);
+    } else if (u_glassPattern < 2.5) {
+      // 2: Straight — crisp geometric parallel architectural flutes
+      phase = u * u_freq + u_phaseOffset;
+    } else if (u_glassPattern < 3.5) {
+      // 3: Chevron — bold geometric herringbone V-angled flutes
+      float apex = (shapeParam - 1.0) * 0.45;
+      float foldSlope = 0.35 + u_curvature * 2.15;
+      float dv = v - apex;
+      float smoothAbs = sqrt(dv * dv + 0.0018);
+      float smoothSign = dv / smoothAbs;
+      phase = (u + smoothAbs * foldSlope) * u_freq + u_phaseOffset;
+      axisU = normalize(baseU + smoothSign * foldSlope * baseV);
+      axisV = vec2(-axisU.y, axisU.x);
+    } else if (u_glassPattern < 4.5) {
+      // 4: Waffle Grid — orthogonal cross-ribbed glass block cells
+      float phaseU = (u + u_curvature * 0.28 * v * v) * u_freq + u_phaseOffset;
+      float phaseV = (v + u_curvature * 0.14 * u * u) * (u_freq * clamp(shapeParam, 0.35, 2.2)) + u_phaseOffset * 0.7;
+
+      float tU = fract(phaseU);
+      float tV = fract(phaseV);
+      float fwU = max(fwidth(phaseU), 0.0018);
+      float fwV = max(fwidth(phaseV), 0.0018);
+
+      float nxU, bLU, bRU, sU, eU;
+      float nxV, bLV, bRV, sV, eV;
+      evalGlassProfile(tU, fwU, ribCurve, u_glassType, nxU, bLU, bRU, sU, eU);
+      evalGlassProfile(tV, fwV, ribCurve, u_glassType, nxV, bLV, bRV, sV, eV);
+
+      nxFlute = clamp((nxU + nxV) * 0.68, -0.992, 0.992);
+      nyFlute = clamp((nxV - nxU) * 0.45, -0.85, 0.85);
+      nzFlute = sqrt(max(0.04, 1.0 - min(0.96, nxFlute * nxFlute * zTighten + nyFlute * nyFlute * 0.7)));
+
+      nScreenXY = (nxU * 0.78) * baseU + (nxV * 0.78) * baseV;
+      leftBevelCurve = max(bLU, bLV);
+      rightBevelCurve = max(bRU, bRV);
+      seam = sU * sV;
+      edgeShadow = eU * eV;
+      t = min(tU, tV);
+      fluteId = floor(phaseU) + floor(phaseV) * 1.7;
+    } else {
+      // 5: Concentric — architectural bullseye Fresnel circular glass rings
+      vec2 cCenter = vec2((shapeParam - 1.0) * 0.90, 0.0);
+      vec2 rel = (pGlass - cCenter) * vec2(1.0, 1.0 + u_curvature * 2.2);
+      float rad = length(rel);
+      phase = rad * u_freq * 1.12 + u_phaseOffset;
+      axisU = normalize(rel + vec2(0.0001));
+      axisV = vec2(-axisU.y, axisU.x);
+      alongCoord = atan(rel.y, rel.x);
+    }
+
+    // ------------------------------------------------------------------
+    // Stage 2: Glass Type Optical Cross-Section Normals (for single-axis patterns)
+    // ------------------------------------------------------------------
+    if (u_glassPattern < 3.5 || u_glassPattern >= 4.5) {
+      fluteId = floor(phase);
+      t = fract(phase);
+      float fw = max(fwidth(phase), 0.0018);
+
+      evalGlassProfile(t, fw, ribCurve, u_glassType, nxFlute, leftBevelCurve, rightBevelCurve, seam, edgeShadow);
+
+      float glassUndulation = (u_glassPattern < 2.5 && u_glassPattern >= 1.5)
+        ? 0.02 * sin(alongCoord * 2.0 + fluteId * 0.95)
+        : 0.065 * sin(alongCoord * 2.2 + fluteId * 0.95);
+      nyFlute = glassUndulation;
+      nzFlute = sqrt(max(0.035, 1.0 - min(0.965, nxFlute * nxFlute * zTighten + nyFlute * nyFlute)));
+
+      nScreenXY = nxFlute * axisU + nyFlute * axisV;
+    }
+
     nScreenXY += cardGrad * cardBezel * 0.40;
 
     vec3 N = normalize(vec3(nxFlute, nyFlute, nzFlute));
     vec3 Nscreen = normalize(vec3(nScreenXY, nzFlute));
-
-    // Anti-aliased physical glass rib join
-    float leftSeam = smoothstep(0.0, max(0.036, fw * 2.0), t);
-    float rightEdge = smoothstep(1.0, 1.0 - max(0.020, fw * 1.6), t);
-    float seam = leftSeam * rightEdge;
-    float edgeShadow = smoothstep(0.0, 0.10, t) * smoothstep(1.0, 0.93, t);
 
     // ------------------------------------------------------------------
     // Stage 3: Physical Snell's Law Refraction & Chromatic Dispersion on Pass 1
     // ------------------------------------------------------------------
     vec3 incident = vec3(0.0, 0.0, -1.0);
 
-    // Dispersive crown/flint glass refractive indices (safe R, G, B split up to 4x refraction)
-    float dispSpread = 0.068 * min(refractAmt, 3.2);
-    float iorR = max(1.14, 1.47 - dispSpread);
+    // Extra chromatic prism dispersion for Faceted Prism glass type
+    float prismBoost = (u_glassType > 1.5 && u_glassType < 2.5) ? 1.38 : 1.0;
+    float dispSpread = 0.068 * min(refractAmt, 3.2) * prismBoost;
+    float iorR = max(1.12, 1.47 - dispSpread);
     float iorG = 1.52;
     float iorB = 1.57 + dispSpread;
 
@@ -610,8 +831,8 @@ export const FLUTED_GLASS_FRAGMENT_SHADER = /* glsl */ `
     vec2 uvG = vUv + refrG.xy * opticalThickness * aspectScale;
     vec2 uvB = vUv + refrB.xy * opticalThickness * aspectScale;
 
-    // Directional frosted-glass transmission (5-tap blur along the flute tangent, bypassable at 0)
-    vec2 tangentStep = vec2(-st, ct) * (0.0085 * clamp(refractAmt, 0.25, 2.2) * frostAmt) * aspectScale;
+    // Directional frosted-glass transmission along the local flute tangent (bypassable at 0)
+    vec2 tangentStep = axisV * (0.0085 * clamp(refractAmt, 0.25, 2.2) * frostAmt) * aspectScale;
     vec3 refractedCol = frostAmt <= 0.01
       ? vec3(
           texture2D(u_backdropTex, mirrorUv(uvR)).r,

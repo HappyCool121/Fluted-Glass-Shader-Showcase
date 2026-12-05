@@ -4,7 +4,7 @@ import {
   FLUTED_GLASS_FRAGMENT_SHADER,
   FLUTED_VERTEX_SHADER,
 } from './flutedShader.js';
-import { SHARED_GEOMETRY, hexToSrgbTuple } from './themes.js';
+import { GLASS_PATTERN_BY_ID, GLASS_TYPE_BY_ID, SHARED_GEOMETRY, hexToSrgbTuple } from './themes.js';
 import {
   DEFAULT_GLASS_SETTINGS,
   degreesToRadians,
@@ -155,6 +155,9 @@ export class FlutedBanner {
       u_freq: { value: SHARED_GEOMETRY.fluteFreq },
       u_curvature: { value: SHARED_GEOMETRY.curvature },
       u_phaseOffset: { value: themeConfig.phaseOffset ?? 0 },
+      u_glassPattern: { value: 0 },
+      u_glassType: { value: 0 },
+      u_patternShape: { value: DEFAULT_GLASS_SETTINGS.patternShape },
       u_refraction: { value: DEFAULT_GLASS_SETTINGS.refraction },
       u_ribCurve: { value: DEFAULT_GLASS_SETTINGS.ribCurve },
       u_divisionStrength: { value: DEFAULT_GLASS_SETTINGS.divisionStrength },
@@ -365,6 +368,12 @@ export class FlutedBanner {
 
     this.backdropUniforms.u_waveWhite.value = settings.waveWhite;
 
+    const glassPat = GLASS_PATTERN_BY_ID[settings.glassPattern];
+    const glassTyp = GLASS_TYPE_BY_ID[settings.glassType];
+    this.glassUniforms.u_glassPattern.value = glassPat ? glassPat.index : 0;
+    this.glassUniforms.u_glassType.value = glassTyp ? glassTyp.index : 0;
+    this.glassUniforms.u_patternShape.value = settings.patternShape ?? 1.0;
+
     this.glassUniforms.u_refraction.value = settings.refraction;
     this.glassUniforms.u_ribCurve.value = settings.ribCurve;
     this.glassUniforms.u_divisionStrength.value = settings.divisionStrength;
@@ -418,6 +427,34 @@ export class FlutedBanner {
 
   getGLContext() {
     return this.renderer.getContext();
+  }
+
+  /**
+   * Capture a compact JPEG preview thumbnail of the current two-pass WebGL render.
+   * Allows displaying unlimited Saved Designs without allocating extra WebGL contexts.
+   * @param {number} [maxWidth=720]
+   * @returns {string | null}
+   */
+  captureSnapshot(maxWidth = 720) {
+    if (this.isDisposed || this.contextLost) return null;
+    try {
+      this.render(true);
+      const srcW = this.canvas.width;
+      const srcH = this.canvas.height;
+      if (!srcW || !srcH) return null;
+      const scale = Math.min(1, maxWidth / srcW);
+      const outW = Math.max(1, Math.round(srcW * scale));
+      const outH = Math.max(1, Math.round(srcH * scale));
+      const offscreen = document.createElement('canvas');
+      offscreen.width = outW;
+      offscreen.height = outH;
+      const ctx = offscreen.getContext('2d');
+      if (!ctx) return null;
+      ctx.drawImage(this.canvas, 0, 0, outW, outH);
+      return offscreen.toDataURL('image/jpeg', 0.86);
+    } catch {
+      return null;
+    }
   }
 
   dispose() {

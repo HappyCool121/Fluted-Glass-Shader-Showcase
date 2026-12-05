@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_GLASS_PATTERN_ID,
   DEFAULT_GLASS_SETTINGS,
+  DEFAULT_GLASS_TYPE_ID,
   DEFAULT_PATTERN_ID,
   DEFAULT_REFRACTION,
   MAX_PALETTE_COLORS,
@@ -13,6 +15,7 @@ import {
   clampRefraction,
   clampSpeed,
   createInitialPatternParamsMap,
+  createSavedDesign,
   degreesToRadians,
   deriveCustomPalette,
   deriveMultiColorPalette,
@@ -24,14 +27,29 @@ import {
   formatRefractionLabel,
   formatSpeedLabel,
   generateHarmoniousPalette,
+  normalizeGlassPatternId,
+  normalizeGlassTypeId,
   normalizePatternId,
   parseHexColorInput,
   parseShowcaseQuery,
   radiansToDegrees,
+  reorderPaletteColors,
+  sanitizeSavedDesign,
   serializePatternParams,
   suggestNextPaletteColor,
 } from './bannerMath';
-import { PATTERNS, PATTERN_BY_ID, SHARED_GEOMETRY, THEMES, THEME_BY_ID, hexToSrgbTuple } from './themes.js';
+import {
+  GLASS_PATTERNS,
+  GLASS_PATTERN_BY_ID,
+  GLASS_TYPES,
+  GLASS_TYPE_BY_ID,
+  PATTERNS,
+  PATTERN_BY_ID,
+  SHARED_GEOMETRY,
+  THEMES,
+  THEME_BY_ID,
+  hexToSrgbTuple,
+} from './themes.js';
 
 test('theme registry defines all 8 required themes with valid hex stops and compact wash bounds', () => {
   const expectedIds = [
@@ -126,6 +144,9 @@ test('clampGlassSettings enforces safe optical bounds and formatting helpers', (
   assert.deepEqual(clampGlassSettings(), DEFAULT_GLASS_SETTINGS);
   assert.deepEqual(
     clampGlassSettings({
+      glassPattern: 's_curve',
+      glassType: 'faceted_prism',
+      patternShape: 9,
       refraction: 9,
       ribCurve: 0.1,
       divisionStrength: 5,
@@ -137,6 +158,9 @@ test('clampGlassSettings enforces safe optical bounds and formatting helpers', (
       frost: -0.5,
     }),
     {
+      glassPattern: 's_curve',
+      glassType: 'faceted_prism',
+      patternShape: 2.5,
       refraction: 4,
       ribCurve: 0.5,
       divisionStrength: 2,
@@ -207,7 +231,7 @@ test('parseShowcaseQuery parses deterministic time, speed, glass overrides, card
   assert.equal(parseShowcaseQuery('?t=invalid').pinnedTime, null);
 });
 
-test('pattern registry defines 5 unique ordered patterns and normalizePatternId validates input', () => {
+test('pattern registry defines 8 unique ordered patterns and glass pattern/type registries are valid', () => {
   assert.deepEqual(
     PATTERNS.map((p) => [p.id, p.index]),
     [
@@ -216,14 +240,30 @@ test('pattern registry defines 5 unique ordered patterns and normalizePatternId 
       ['liquid_marble', 2],
       ['prismatic_stripes', 3],
       ['radial_bloom', 4],
+      ['solar_caustics', 5],
+      ['spiral_vortex', 6],
+      ['chromatic_dunes', 7],
     ],
   );
   for (const p of PATTERNS) {
     assert.equal(PATTERN_BY_ID[p.id], p);
   }
+  assert.equal(GLASS_PATTERNS.length, 6);
+  for (const gp of GLASS_PATTERNS) {
+    assert.equal(GLASS_PATTERN_BY_ID[gp.id], gp);
+  }
+  assert.equal(GLASS_TYPES.length, 4);
+  for (const gt of GLASS_TYPES) {
+    assert.equal(GLASS_TYPE_BY_ID[gt.id], gt);
+  }
   assert.equal(normalizePatternId('AURORA_MESH'), 'aurora_mesh');
+  assert.equal(normalizePatternId('spiral_vortex'), 'spiral_vortex');
   assert.equal(normalizePatternId('unknown_pattern'), DEFAULT_PATTERN_ID);
   assert.equal(normalizePatternId('unknown_pattern', null), null);
+  assert.equal(normalizeGlassPatternId('S_CURVE'), 's_curve');
+  assert.equal(normalizeGlassPatternId('bad'), DEFAULT_GLASS_PATTERN_ID);
+  assert.equal(normalizeGlassTypeId('FACETED_PRISM'), 'faceted_prism');
+  assert.equal(normalizeGlassTypeId('bad'), DEFAULT_GLASS_TYPE_ID);
 });
 
 test('deriveCustomPalette and generateHarmoniousPalette output valid 6-stop studio hex palettes', () => {
@@ -308,4 +348,36 @@ test('parseHexColorInput, deriveMultiColorPalette, suggestNextPaletteColor, and 
   for (const hex of randomSix.colors) {
     assert.equal(hexToSrgbTuple(hex).length, 3);
   }
+});
+
+test('reorderPaletteColors and SavedDesign helpers maintain clean immutable state', () => {
+  const base = ['#AA0000', '#00AA00', '#0000AA', '#AAAA00'];
+  assert.deepEqual(reorderPaletteColors(base, 0, 2), ['#00AA00', '#0000AA', '#AA0000', '#AAAA00']);
+  assert.deepEqual(reorderPaletteColors(base, 3, 1), ['#AA0000', '#AAAA00', '#00AA00', '#0000AA']);
+  assert.deepEqual(reorderPaletteColors(base, -1, 2), base);
+  assert.deepEqual(reorderPaletteColors(base, 1, 99), base);
+  assert.deepEqual(base, ['#AA0000', '#00AA00', '#0000AA', '#AAAA00']);
+
+  const saved = createSavedDesign({
+    name: '  S-Curve Neon  ',
+    colors: ['#ff5c8a', '38bdf8', '#facc15'],
+    highlight: '#fff',
+    pattern: 'spiral_vortex',
+    patternParams: [4, 1.4, 0.9, 1.2],
+    glassSettings: { glassPattern: 's_curve', glassType: 'faceted_prism', refraction: 2.4 },
+    thumbnailDataUrl: 'data:image/jpeg;base64,AAAA',
+  });
+  assert.equal(saved.name, 'S-Curve Neon');
+  assert.deepEqual(saved.colors, ['#FF5C8A', '#38BDF8', '#FACC15']);
+  assert.equal(saved.highlight, '#FFFFFF');
+  assert.equal(saved.glassSettings.glassPattern, 's_curve');
+  assert.equal(saved.glassSettings.glassType, 'faceted_prism');
+  assert.equal(saved.glassSettings.refraction, 2.4);
+
+  const restored = sanitizeSavedDesign(JSON.parse(JSON.stringify(saved)));
+  assert.ok(restored);
+  assert.equal(restored.name, 'S-Curve Neon');
+  assert.equal(restored.pattern, 'spiral_vortex');
+  assert.equal(sanitizeSavedDesign(null), null);
+  assert.equal(sanitizeSavedDesign({ colors: ['#fff'] }), null);
 });

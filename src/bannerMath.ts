@@ -8,7 +8,10 @@ export type PatternId =
   | 'aurora_mesh'
   | 'liquid_marble'
   | 'prismatic_stripes'
-  | 'radial_bloom';
+  | 'radial_bloom'
+  | 'solar_caustics'
+  | 'spiral_vortex'
+  | 'chromatic_dunes';
 
 export const PATTERN_IDS: readonly PatternId[] = [
   'silk_waves',
@@ -16,11 +19,64 @@ export const PATTERN_IDS: readonly PatternId[] = [
   'liquid_marble',
   'prismatic_stripes',
   'radial_bloom',
+  'solar_caustics',
+  'spiral_vortex',
+  'chromatic_dunes',
 ];
 
 export const DEFAULT_PATTERN_ID: PatternId = 'silk_waves';
 
-export type PatternParamUnit = 'multiplier' | 'degrees';
+export type GlassPatternId =
+  | 'c_curve'
+  | 's_curve'
+  | 'straight'
+  | 'chevron'
+  | 'waffle_grid'
+  | 'concentric_ripples';
+
+export const GLASS_PATTERN_IDS: readonly GlassPatternId[] = [
+  'c_curve',
+  's_curve',
+  'straight',
+  'chevron',
+  'waffle_grid',
+  'concentric_ripples',
+];
+
+export const DEFAULT_GLASS_PATTERN_ID: GlassPatternId = 'c_curve';
+
+export type GlassTypeId =
+  | 'reeded_convex'
+  | 'concave_fluted'
+  | 'faceted_prism'
+  | 'soft_pillow';
+
+export const GLASS_TYPE_IDS: readonly GlassTypeId[] = [
+  'reeded_convex',
+  'concave_fluted',
+  'faceted_prism',
+  'soft_pillow',
+];
+
+export const DEFAULT_GLASS_TYPE_ID: GlassTypeId = 'reeded_convex';
+
+export interface GlassPatternUiMeta {
+  bendLabel: string;
+  bendDisabled: boolean;
+  shapeLabel: string;
+  shapeDisabled: boolean;
+}
+
+export const GLASS_PATTERN_UI_META: Record<GlassPatternId, GlassPatternUiMeta> = {
+  c_curve: { bendLabel: 'Sweep Bend', bendDisabled: false, shapeLabel: 'Bow Balance', shapeDisabled: false },
+  s_curve: { bendLabel: 'S-Wave Amp', bendDisabled: false, shapeLabel: 'S-Cycles', shapeDisabled: false },
+  straight: { bendLabel: 'Sweep Bend', bendDisabled: true, shapeLabel: 'Pattern Shape', shapeDisabled: true },
+  chevron: { bendLabel: 'Chevron Fold', bendDisabled: false, shapeLabel: 'Apex Shift', shapeDisabled: false },
+  waffle_grid: { bendLabel: 'Grid Bow', bendDisabled: false, shapeLabel: 'Cross Ratio', shapeDisabled: false },
+  concentric_ripples: { bendLabel: 'Ring Oval', bendDisabled: false, shapeLabel: 'Center Shift', shapeDisabled: false },
+};
+
+export type PatternParamUnit = 'multiplier' | 'degrees' | 'count';
 
 export interface PatternControlDef {
   key: string;
@@ -30,6 +86,7 @@ export interface PatternControlDef {
   step: number;
   defaultValue: number;
   unit: PatternParamUnit;
+  countSuffix?: string;
 }
 
 export type PatternParamTuple = [number, number, number, number];
@@ -68,6 +125,24 @@ export const PATTERN_CONTROL_SPECS: Record<
     { key: 'haloSpread', label: 'Halo Spread', min: 0.0, max: 1.8, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
     { key: 'coreGlow', label: 'Core Glow', min: 0.0, max: 2.0, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
   ],
+  solar_caustics: [
+    { key: 'causticScale', label: 'Caustic Scale', min: 0.4, max: 2.2, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
+    { key: 'shimmerWarp', label: 'Shimmer Warp', min: 0.0, max: 2.2, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
+    { key: 'webContrast', label: 'Web Contrast', min: 0.2, max: 2.0, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
+    { key: 'filamentGlow', label: 'Filament Glow', min: 0.0, max: 2.0, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
+  ],
+  spiral_vortex: [
+    { key: 'spiralArms', label: 'Spiral Arms', min: 1, max: 8, step: 1, defaultValue: 3, unit: 'count', countSuffix: 'arms' },
+    { key: 'twistDepth', label: 'Twist Depth', min: 0.0, max: 2.5, step: 0.05, defaultValue: 1.1, unit: 'multiplier' },
+    { key: 'vortexWarp', label: 'Vortex Warp', min: 0.0, max: 2.2, step: 0.05, defaultValue: 0.85, unit: 'multiplier' },
+    { key: 'coreGlow', label: 'Core Glow', min: 0.0, max: 2.0, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
+  ],
+  chromatic_dunes: [
+    { key: 'duneHeight', label: 'Dune Height', min: 0.2, max: 2.2, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
+    { key: 'horizonCurve', label: 'Horizon Curve', min: 0.35, max: 2.2, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
+    { key: 'layerSoftness', label: 'Layer Softness', min: 0.1, max: 2.0, step: 0.05, defaultValue: 0.75, unit: 'multiplier' },
+    { key: 'ridgeGlow', label: 'Ridge Glow', min: 0.0, max: 2.0, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
+  ],
 };
 
 export const MIN_PALETTE_COLORS = 2;
@@ -84,6 +159,9 @@ export interface CustomPalette {
 }
 
 export interface GlassSettings {
+  glassPattern: GlassPatternId;
+  glassType: GlassTypeId;
+  patternShape: number;
   refraction: number;
   ribCurve: number;
   divisionStrength: number;
@@ -93,6 +171,18 @@ export interface GlassSettings {
   highlightStrength: number;
   waveWhite: number;
   frost: number;
+}
+
+export interface SavedDesign {
+  id: string;
+  name: string;
+  createdAt: number;
+  colors: string[];
+  highlight: string;
+  pattern: PatternId;
+  patternParams: PatternParamTuple;
+  glassSettings: GlassSettings;
+  thumbnailDataUrl: string | null;
 }
 
 export interface ShowcaseQuery {
@@ -115,6 +205,9 @@ export const MAX_REFRACTION = 4.0;
 export const DEFAULT_REFRACTION = 1.6;
 
 export const DEFAULT_GLASS_SETTINGS: GlassSettings = {
+  glassPattern: DEFAULT_GLASS_PATTERN_ID,
+  glassType: DEFAULT_GLASS_TYPE_ID,
+  patternShape: 1.0,
   refraction: DEFAULT_REFRACTION,
   ribCurve: 1.3,
   divisionStrength: 1.2,
@@ -148,8 +241,36 @@ export function formatRefractionLabel(refraction: number): string {
   return `${clampRefraction(refraction).toFixed(2)}×`;
 }
 
+export function normalizeGlassPatternId(
+  value: string | null | undefined,
+  fallback: GlassPatternId = DEFAULT_GLASS_PATTERN_ID,
+): GlassPatternId {
+  const clean = String(value || '')
+    .trim()
+    .toLowerCase() as GlassPatternId;
+  return (GLASS_PATTERN_IDS as readonly string[]).includes(clean) ? clean : fallback;
+}
+
+export function normalizeGlassTypeId(
+  value: string | null | undefined,
+  fallback: GlassTypeId = DEFAULT_GLASS_TYPE_ID,
+): GlassTypeId {
+  const clean = String(value || '')
+    .trim()
+    .toLowerCase() as GlassTypeId;
+  return (GLASS_TYPE_IDS as readonly string[]).includes(clean) ? clean : fallback;
+}
+
 export function clampGlassSettings(partial: Partial<GlassSettings> = {}): GlassSettings {
   return {
+    glassPattern: normalizeGlassPatternId(partial.glassPattern, DEFAULT_GLASS_SETTINGS.glassPattern),
+    glassType: normalizeGlassTypeId(partial.glassType, DEFAULT_GLASS_SETTINGS.glassType),
+    patternShape: clampRange(
+      partial.patternShape ?? DEFAULT_GLASS_SETTINGS.patternShape,
+      0.2,
+      2.5,
+      DEFAULT_GLASS_SETTINGS.patternShape,
+    ),
     refraction: clampRefraction(partial.refraction ?? DEFAULT_GLASS_SETTINGS.refraction),
     ribCurve: clampRange(partial.ribCurve ?? DEFAULT_GLASS_SETTINGS.ribCurve, 0.5, 2.5, DEFAULT_GLASS_SETTINGS.ribCurve),
     divisionStrength: clampRange(
@@ -256,6 +377,15 @@ export function parseShowcaseQuery(search: string): ShowcaseQuery {
   const rawFrost = parseFiniteParam(params, 'frost');
   if (rawFrost !== null) glassOverrides.frost = rawFrost;
 
+  const rawGlassPattern = params.get('glassPattern');
+  if (rawGlassPattern) glassOverrides.glassPattern = normalizeGlassPatternId(rawGlassPattern);
+
+  const rawGlassType = params.get('glassType');
+  if (rawGlassType) glassOverrides.glassType = normalizeGlassTypeId(rawGlassType);
+
+  const rawPatternShape = parseFiniteParam(params, 'patternShape');
+  if (rawPatternShape !== null) glassOverrides.patternShape = rawPatternShape;
+
   const rawPattern = params.get('pattern');
   const pattern = rawPattern ? normalizePatternId(rawPattern, null) : null;
   const rawPreset = params.get('preset')?.trim() || null;
@@ -300,6 +430,9 @@ export function createInitialPatternParamsMap(): Record<PatternId, PatternParamT
     liquid_marble: getDefaultPatternParams('liquid_marble'),
     prismatic_stripes: getDefaultPatternParams('prismatic_stripes'),
     radial_bloom: getDefaultPatternParams('radial_bloom'),
+    solar_caustics: getDefaultPatternParams('solar_caustics'),
+    spiral_vortex: getDefaultPatternParams('spiral_vortex'),
+    chromatic_dunes: getDefaultPatternParams('chromatic_dunes'),
   };
 }
 
@@ -310,16 +443,18 @@ export function clampPatternParams(
   const specs = PATTERN_CONTROL_SPECS[patternId] || PATTERN_CONTROL_SPECS[DEFAULT_PATTERN_ID];
   return [0, 1, 2, 3].map((i) => {
     const spec = specs[i];
-    const decimals = spec.unit === 'degrees' ? 1 : 2;
+    const decimals = spec.unit === 'count' ? 0 : spec.unit === 'degrees' ? 1 : 2;
     const raw = values[i] ?? spec.defaultValue;
     return clampRange(Number(raw), spec.min, spec.max, spec.defaultValue, decimals);
   }) as PatternParamTuple;
 }
 
 export function formatPatternParamValue(spec: PatternControlDef, value: number): string {
-  const decimals = spec.unit === 'degrees' ? 1 : 2;
+  const decimals = spec.unit === 'count' ? 0 : spec.unit === 'degrees' ? 1 : 2;
   const clamped = clampRange(value, spec.min, spec.max, spec.defaultValue, decimals);
-  return spec.unit === 'degrees' ? `${clamped.toFixed(1)}°` : `${clamped.toFixed(2)}×`;
+  if (spec.unit === 'degrees') return `${clamped.toFixed(1)}°`;
+  if (spec.unit === 'count') return `${Math.round(clamped)} ${spec.countSuffix || ''}`.trim();
+  return `${clamped.toFixed(2)}×`;
 }
 
 export function serializePatternParams(
@@ -540,6 +675,96 @@ export function generateHarmoniousPalette(seed?: number, colorCount = 3): Custom
 
   const highlight = hslToHex(baseHue + totalArc * 0.45, 0.65, 0.985);
   return deriveMultiColorPalette(colors, highlight);
+}
+
+/**
+ * Immutably reorder a color stop from fromIndex to toIndex.
+ */
+export function reorderPaletteColors(
+  colors: readonly string[],
+  fromIndex: number,
+  toIndex: number,
+): string[] {
+  const list = [...colors];
+  if (
+    !Number.isInteger(fromIndex) ||
+    !Number.isInteger(toIndex) ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= list.length ||
+    toIndex >= list.length ||
+    fromIndex === toIndex
+  ) {
+    return list;
+  }
+  const [moved] = list.splice(fromIndex, 1);
+  list.splice(toIndex, 0, moved);
+  return list;
+}
+
+/**
+ * Build a normalized SavedDesign entry ready for localStorage persistence.
+ */
+export function createSavedDesign(input: {
+  id?: string;
+  name?: string;
+  createdAt?: number;
+  colors: readonly string[];
+  highlight: string;
+  pattern: PatternId;
+  patternParams: PatternParamTuple;
+  glassSettings: Partial<GlassSettings>;
+  thumbnailDataUrl?: string | null;
+}): SavedDesign {
+  const palette = deriveMultiColorPalette(input.colors, input.highlight);
+  const pattern = normalizePatternId(input.pattern, DEFAULT_PATTERN_ID) || DEFAULT_PATTERN_ID;
+  const cleanName = String(input.name || '').trim().slice(0, 48) || 'Saved Design';
+  const id =
+    String(input.id || '').trim() ||
+    `design_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const thumb =
+    typeof input.thumbnailDataUrl === 'string' && input.thumbnailDataUrl.startsWith('data:image/')
+      ? input.thumbnailDataUrl
+      : null;
+
+  return {
+    id,
+    name: cleanName,
+    createdAt: Number.isFinite(input.createdAt) ? Number(input.createdAt) : Date.now(),
+    colors: palette.colors,
+    highlight: palette.colorHighlight,
+    pattern,
+    patternParams: clampPatternParams(pattern, input.patternParams),
+    glassSettings: clampGlassSettings(input.glassSettings),
+    thumbnailDataUrl: thumb,
+  };
+}
+
+/**
+ * Safely parse and sanitize an unknown persisted object from localStorage into a SavedDesign.
+ */
+export function sanitizeSavedDesign(raw: unknown): SavedDesign | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  if (!Array.isArray(obj.colors) || obj.colors.length < MIN_PALETTE_COLORS) return null;
+
+  const pattern = normalizePatternId(String(obj.pattern || ''), DEFAULT_PATTERN_ID) || DEFAULT_PATTERN_ID;
+  return createSavedDesign({
+    id: typeof obj.id === 'string' ? obj.id : undefined,
+    name: typeof obj.name === 'string' ? obj.name : 'Saved Design',
+    createdAt: typeof obj.createdAt === 'number' ? obj.createdAt : Date.now(),
+    colors: obj.colors.map((c) => String(c)),
+    highlight: typeof obj.highlight === 'string' ? obj.highlight : '#FAFEFF',
+    pattern,
+    patternParams: Array.isArray(obj.patternParams)
+      ? (obj.patternParams.map(Number) as PatternParamTuple)
+      : getDefaultPatternParams(pattern),
+    glassSettings:
+      obj.glassSettings && typeof obj.glassSettings === 'object'
+        ? (obj.glassSettings as Partial<GlassSettings>)
+        : {},
+    thumbnailDataUrl: typeof obj.thumbnailDataUrl === 'string' ? obj.thumbnailDataUrl : null,
+  });
 }
 
 /**

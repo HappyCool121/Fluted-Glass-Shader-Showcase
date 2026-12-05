@@ -1,9 +1,17 @@
 import './styles.css';
 import { FlutedBanner, detectSoftwareWebGL } from './FlutedBanner.js';
-import { PATTERNS, PATTERN_BY_ID, THEMES, THEME_BY_ID } from './themes.js';
+import {
+  GLASS_PATTERN_BY_ID,
+  GLASS_TYPE_BY_ID,
+  PATTERNS,
+  PATTERN_BY_ID,
+  THEMES,
+  THEME_BY_ID,
+} from './themes.js';
 import {
   DEFAULT_GLASS_SETTINGS,
   DEFAULT_PATTERN_ID,
+  GLASS_PATTERN_UI_META,
   MAX_PALETTE_COLORS,
   MIN_PALETTE_COLORS,
   PATTERN_CONTROL_SPECS,
@@ -12,6 +20,7 @@ import {
   clampRefraction,
   clampSpeed,
   createInitialPatternParamsMap,
+  createSavedDesign,
   deriveMultiColorPalette,
   formatAngleLabel,
   formatFluteCountLabel,
@@ -24,9 +33,13 @@ import {
   normalizePatternId,
   parseHexColorInput,
   parseShowcaseQuery,
+  reorderPaletteColors,
+  sanitizeSavedDesign,
   serializePatternParams,
   suggestNextPaletteColor,
 } from './bannerMath.ts';
+
+const SAVED_DESIGNS_STORAGE_KEY = 'fluted_glass_saved_designs_v1';
 
 function initShowcase() {
   const showcaseEl = document.getElementById('showcase');
@@ -45,6 +58,14 @@ function initShowcase() {
   const toggleCardBtn = document.getElementById('toggle-card');
   const resetGlassBtn = document.getElementById('reset-glass');
   const copyGlassBtn = document.getElementById('copy-glass');
+  const glassPatternBtns = Array.from(document.querySelectorAll('[data-glass-pattern]'));
+  const glassTypeBtns = Array.from(document.querySelectorAll('[data-glass-type]'));
+  const patternShapeControl = document.getElementById('pattern-shape-control');
+  const patternShapeLabel = document.getElementById('pattern-shape-label');
+  const patternShapeSlider = document.getElementById('pattern-shape-slider');
+  const patternShapeValue = document.getElementById('pattern-shape-value');
+  const curvatureControl = document.getElementById('curvature-control');
+  const curvatureLabel = document.getElementById('curvature-label');
 
   // Studio UI refs
   const studioSectionEl = document.getElementById('studio-section');
@@ -52,12 +73,18 @@ function initShowcase() {
   const studioStatusBadge = document.getElementById('studio-status-badge');
   const studioCardPattern = document.getElementById('studio-card-pattern');
   const studioCardPreset = document.getElementById('studio-card-preset');
+  const studioSaveNameInput = document.getElementById('studio-save-name');
+  const studioSaveBtn = document.getElementById('studio-save-btn');
   const studioRandomizeBtn = document.getElementById('studio-randomize');
   const studioResetPatternBtn = document.getElementById('studio-reset-pattern');
   const studioResetPresetBtn = document.getElementById('studio-reset-preset');
   const studioCopyPaletteBtn = document.getElementById('studio-copy-palette');
   const studioApplyAllInput = document.getElementById('studio-apply-all');
   const studioColorsListEl = document.getElementById('studio-colors-list');
+  const savedDesignsSectionEl = document.getElementById('saved-designs-section');
+  const savedDesignsCountEl = document.getElementById('saved-designs-count');
+  const savedDesignsGridEl = document.getElementById('saved-designs-grid');
+  const savedDesignsClearBtn = document.getElementById('saved-designs-clear');
   const presetPillBtns = Array.from(document.querySelectorAll('[data-studio-preset]'));
   const patternPillBtns = Array.from(document.querySelectorAll('[data-studio-pattern]'));
   const loadPresetBtns = Array.from(document.querySelectorAll('[data-load-preset]'));
@@ -141,6 +168,35 @@ function initShowcase() {
   let patternParamsByPattern = createInitialPatternParamsMap();
   let applyPatternToAll = false;
   let renderedColorCount = -1;
+  let draggedColorIndex = -1;
+
+  function loadSavedDesignsFromStorage() {
+    try {
+      const raw = window.localStorage?.getItem(SAVED_DESIGNS_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed.map(sanitizeSavedDesign).filter(Boolean);
+    } catch {
+      return [];
+    }
+  }
+
+  function persistSavedDesigns(list) {
+    try {
+      window.localStorage?.setItem(SAVED_DESIGNS_STORAGE_KEY, JSON.stringify(list));
+    } catch {
+      // Gracefully strip oldest thumbnails if localStorage quota is full
+      const trimmed = list.map((item, idx) => (idx >= 6 ? { ...item, thumbnailDataUrl: null } : item));
+      try {
+        window.localStorage?.setItem(SAVED_DESIGNS_STORAGE_KEY, JSON.stringify(trimmed));
+      } catch {
+        // Storage unavailable
+      }
+    }
+  }
+
+  let savedDesigns = loadSavedDesignsFromStorage();
 
   // Instantiate Studio + 8 Preset WebGL two-pass fluted glass banners
   const banners = [];
@@ -185,13 +241,117 @@ function initShowcase() {
   let timerId = 0;
   let copyResetTimer = 0;
   let copyPaletteTimer = 0;
+  let saveBtnTimer = 0;
   let lastTimestamp = performance.now();
+
+  function buildGradientCss(colors) {
+    const stops = colors
+      .map((c, idx) => {
+        const pct = colors.length <= 1 ? 0 : Math.round((idx / (colors.length - 1)) * 100);
+        return `${c} ${pct}%`;
+      })
+      .join(', ');
+    return `linear-gradient(117deg, ${stops})`;
+  }
+
+  function clearChipDropIndicators() {
+    if (!studioColorsListEl) return;
+    for (const el of studioColorsListEl.querySelectorAll('.color-picker-chip')) {
+      el.classList.remove('is-drop-before', 'is-drop-after', 'is-dragging');
+    }
+  }
+
+  function reorderStudioColors(fromIndex, toIndex, focusMovedHandle = false) {
+    const reordered = reorderPaletteColors(studioPalette.colors, fromIndex, toIndex);
+    if (reordered.every((c, idx) => c === studioPalette.colors[idx])) return;
+    updateStudioMultiColors(reordered, studioPalette.colorHighlight);
+    if (focusMovedHandle) {
+      const movedHandle = studioColorsListEl?.querySelector(
+        `[data-color-index="${toIndex}"] .color-drag-handle`,
+      );
+      movedHandle?.focus();
+    }
+  }
 
   function buildColorChip({ label, hex, idPrefix, canRemove, removeIndex, isHighlight, onLiveColor }) {
     const chip = document.createElement('div');
     chip.className = isHighlight ? 'color-picker-chip color-picker-chip--highlight' : 'color-picker-chip';
     if (typeof removeIndex === 'number') {
       chip.dataset.colorIndex = String(removeIndex);
+      chip.draggable = true;
+
+      const handle = document.createElement('button');
+      handle.type = 'button';
+      handle.className = 'color-drag-handle';
+      handle.setAttribute('aria-label', `Reorder ${label} (drag or use Left/Right arrows)`);
+      handle.title = 'Drag to reorder (or press ← / →)';
+      handle.textContent = '⋮⋮';
+      handle.addEventListener('keydown', (event) => {
+        if (event.key === 'ArrowLeft' && removeIndex > 0) {
+          event.preventDefault();
+          reorderStudioColors(removeIndex, removeIndex - 1, true);
+        } else if (event.key === 'ArrowRight' && removeIndex < studioPalette.colors.length - 1) {
+          event.preventDefault();
+          reorderStudioColors(removeIndex, removeIndex + 1, true);
+        }
+      });
+      chip.appendChild(handle);
+
+      chip.addEventListener('dragstart', (event) => {
+        if (
+          document.activeElement &&
+          chip.contains(document.activeElement) &&
+          document.activeElement.classList.contains('color-hex-input')
+        ) {
+          event.preventDefault();
+          return;
+        }
+        draggedColorIndex = removeIndex;
+        chip.classList.add('is-dragging');
+        if (event.dataTransfer) {
+          event.dataTransfer.effectAllowed = 'move';
+          event.dataTransfer.setData('text/plain', String(removeIndex));
+        }
+      });
+
+      chip.addEventListener('dragover', (event) => {
+        if (draggedColorIndex < 0 || draggedColorIndex === removeIndex) return;
+        event.preventDefault();
+        if (event.dataTransfer) {
+          event.dataTransfer.dropEffect = 'move';
+        }
+        const rect = chip.getBoundingClientRect();
+        const isAfter = event.clientX > rect.left + rect.width * 0.5;
+        chip.classList.toggle('is-drop-before', !isAfter);
+        chip.classList.toggle('is-drop-after', isAfter);
+      });
+
+      chip.addEventListener('dragleave', () => {
+        chip.classList.remove('is-drop-before', 'is-drop-after');
+      });
+
+      chip.addEventListener('drop', (event) => {
+        event.preventDefault();
+        const fromIdx =
+          draggedColorIndex >= 0
+            ? draggedColorIndex
+            : Number(event.dataTransfer?.getData('text/plain'));
+        const rect = chip.getBoundingClientRect();
+        const isAfter = event.clientX > rect.left + rect.width * 0.5;
+        let toIdx = removeIndex;
+        if (fromIdx < removeIndex && !isAfter) toIdx = removeIndex - 1;
+        if (fromIdx > removeIndex && isAfter) toIdx = removeIndex + 1;
+        clearChipDropIndicators();
+        draggedColorIndex = -1;
+        if (Number.isInteger(fromIdx) && fromIdx >= 0 && fromIdx !== toIdx) {
+          reorderStudioColors(fromIdx, toIdx, false);
+        }
+      });
+
+      chip.addEventListener('dragend', () => {
+        draggedColorIndex = -1;
+        clearChipDropIndicators();
+      });
     }
 
     const picker = document.createElement('input');
@@ -428,16 +588,177 @@ function initShowcase() {
     syncStudioColorChips();
 
     if (studioBannerFrame) {
-      const stops = studioPalette.colors
-        .map((c, idx) => {
-          const pct = studioPalette.colors.length <= 1
-            ? 0
-            : Math.round((idx / (studioPalette.colors.length - 1)) * 100);
-          return `${c} ${pct}%`;
-        })
-        .join(', ');
-      studioBannerFrame.style.background = `linear-gradient(117deg, ${stops})`;
+      studioBannerFrame.style.background = buildGradientCss(studioPalette.colors);
     }
+  }
+
+  function loadSavedDesignIntoStudio(design) {
+    if (!design) return;
+    const derived = deriveMultiColorPalette(design.colors, design.highlight);
+    studioPalette = {
+      ...studioPalette,
+      ...derived,
+    };
+    isCustomPalette = true;
+    studioPatternId = design.pattern;
+    patternParamsByPattern[design.pattern] = clampPatternParams(design.pattern, design.patternParams);
+    glassSettings = clampGlassSettings(design.glassSettings);
+    renderedColorCount = -1;
+    syncToolbarUI();
+    syncStudioUI();
+    applyOptics(true);
+    applyStudioState(true);
+    studioSectionEl?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function renderSavedDesigns() {
+    if (!savedDesignsSectionEl || !savedDesignsGridEl || !savedDesignsCountEl) return;
+    if (savedDesigns.length === 0) {
+      savedDesignsSectionEl.hidden = true;
+      savedDesignsGridEl.innerHTML = '';
+      savedDesignsCountEl.textContent = '0 saved';
+      return;
+    }
+
+    savedDesignsSectionEl.hidden = false;
+    savedDesignsCountEl.textContent = `${savedDesigns.length} saved`;
+    savedDesignsGridEl.classList.toggle('is-single', savedDesigns.length === 1);
+    savedDesignsGridEl.innerHTML = '';
+
+    for (const design of savedDesigns) {
+      const card = document.createElement('article');
+      card.className = 'saved-design-card';
+      card.dataset.savedDesignId = design.id;
+
+      const preview = document.createElement('div');
+      preview.className = 'saved-design-preview';
+      preview.style.background = buildGradientCss(design.colors);
+      if (design.thumbnailDataUrl) {
+        const img = document.createElement('img');
+        img.src = design.thumbnailDataUrl;
+        img.alt = `${design.name} fluted glass preview`;
+        preview.appendChild(img);
+      }
+
+      const meta = document.createElement('div');
+      meta.className = 'saved-design-meta';
+
+      const info = document.createElement('div');
+      info.className = 'saved-design-info';
+
+      const titleRow = document.createElement('div');
+      titleRow.className = 'saved-design-title-row';
+
+      const nameEl = document.createElement('h3');
+      nameEl.className = 'saved-design-name';
+      nameEl.textContent = design.name;
+
+      const swatches = document.createElement('span');
+      swatches.className = 'swatch-strip';
+      swatches.setAttribute('aria-hidden', 'true');
+      for (const hex of design.colors) {
+        const dot = document.createElement('span');
+        dot.className = 'swatch';
+        dot.style.background = hex;
+        swatches.appendChild(dot);
+      }
+
+      titleRow.appendChild(nameEl);
+      titleRow.appendChild(swatches);
+
+      const patName = PATTERN_BY_ID[design.pattern]?.name || design.pattern;
+      const gPatName = GLASS_PATTERN_BY_ID[design.glassSettings.glassPattern]?.name || 'C-Curve';
+      const gTypName = GLASS_TYPE_BY_ID[design.glassSettings.glassType]?.name || 'Reeded Convex';
+      const tags = document.createElement('span');
+      tags.className = 'saved-design-tags';
+      tags.textContent = `${patName} · ${gPatName} · ${gTypName}`;
+
+      info.appendChild(titleRow);
+      info.appendChild(tags);
+
+      const actions = document.createElement('div');
+      actions.className = 'saved-design-actions';
+
+      const loadBtn = document.createElement('button');
+      loadBtn.type = 'button';
+      loadBtn.className = 'load-studio-btn';
+      loadBtn.textContent = 'Load in Studio';
+      loadBtn.addEventListener('click', () => loadSavedDesignIntoStudio(design));
+
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'load-studio-btn';
+      copyBtn.textContent = 'Copy';
+      copyBtn.addEventListener('click', async () => {
+        const { thumbnailDataUrl: _omit, ...recipe } = design;
+        try {
+          await navigator.clipboard?.writeText(JSON.stringify(recipe, null, 2));
+          copyBtn.textContent = 'Copied!';
+          window.setTimeout(() => {
+            copyBtn.textContent = 'Copy';
+          }, 1400);
+        } catch {
+          console.info('Saved design:', recipe);
+        }
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'color-remove-btn';
+      delBtn.setAttribute('aria-label', `Delete ${design.name}`);
+      delBtn.title = `Delete ${design.name}`;
+      delBtn.textContent = '×';
+      delBtn.addEventListener('click', () => {
+        savedDesigns = savedDesigns.filter((item) => item.id !== design.id);
+        persistSavedDesigns(savedDesigns);
+        renderSavedDesigns();
+      });
+
+      actions.appendChild(loadBtn);
+      actions.appendChild(copyBtn);
+      actions.appendChild(delBtn);
+
+      meta.appendChild(info);
+      meta.appendChild(actions);
+
+      card.appendChild(preview);
+      card.appendChild(meta);
+      savedDesignsGridEl.appendChild(card);
+    }
+  }
+
+  function saveCurrentDesign() {
+    const patternInfo = PATTERN_BY_ID[studioPatternId] || PATTERNS[0];
+    const presetTheme = THEME_BY_ID[studioPresetId];
+    const rawName = studioSaveNameInput?.value.trim() || '';
+    const autoName = rawName || `${isCustomPalette ? 'Custom' : presetTheme?.name || 'Studio'} · ${patternInfo.name}`;
+    const thumb = studioBanner?.captureSnapshot(720) || null;
+
+    const entry = createSavedDesign({
+      name: autoName,
+      colors: studioPalette.colors,
+      highlight: studioPalette.colorHighlight,
+      pattern: studioPatternId,
+      patternParams: patternParamsByPattern[studioPatternId],
+      glassSettings,
+      thumbnailDataUrl: thumb,
+    });
+
+    savedDesigns = [entry, ...savedDesigns];
+    persistSavedDesigns(savedDesigns);
+    renderSavedDesigns();
+
+    if (studioSaveNameInput) {
+      studioSaveNameInput.value = '';
+    }
+    if (studioSaveBtn) {
+      studioSaveBtn.textContent = 'Saved!';
+      window.clearTimeout(saveBtnTimer);
+      saveBtnTimer = window.setTimeout(() => {
+        studioSaveBtn.textContent = 'Save Design';
+      }, 1400);
+    }
+    return entry;
   }
 
   function applyStudioState(force = true) {
@@ -532,17 +853,48 @@ function initShowcase() {
 
     for (const [key, control] of Object.entries(drawerSliders)) {
       const val = glassSettings[key];
+      const patternMeta = GLASS_PATTERN_UI_META[glassSettings.glassPattern];
+      const isPatternDisabled = key === 'curvature' && patternMeta?.bendDisabled;
+      const shouldDisable = (control.glassOnly && !glassEnabled) || Boolean(isPatternDisabled);
       if (control.input) {
         control.input.value = String(val);
-        control.input.disabled = control.glassOnly && !glassEnabled;
-        control.input.closest('.drawer-control')?.classList.toggle(
-          'is-muted',
-          control.glassOnly && !glassEnabled,
-        );
+        control.input.disabled = shouldDisable;
+        control.input.closest('.drawer-control')?.classList.toggle('is-muted', shouldDisable);
       }
       if (control.output) {
         control.output.textContent = control.format(val);
       }
+    }
+
+    const glassMeta = GLASS_PATTERN_UI_META[glassSettings.glassPattern];
+    if (curvatureLabel && glassMeta) {
+      curvatureLabel.textContent = glassMeta.bendLabel;
+    }
+    if (curvatureControl && glassMeta) {
+      curvatureControl.classList.toggle('is-muted', !glassEnabled || glassMeta.bendDisabled);
+    }
+
+    for (const btn of glassPatternBtns) {
+      const id = btn.getAttribute('data-glass-pattern');
+      btn.setAttribute('aria-pressed', String(id === glassSettings.glassPattern));
+      btn.disabled = !glassEnabled;
+    }
+
+    for (const btn of glassTypeBtns) {
+      const id = btn.getAttribute('data-glass-type');
+      btn.setAttribute('aria-pressed', String(id === glassSettings.glassType));
+      btn.disabled = !glassEnabled;
+    }
+
+    if (patternShapeSlider && patternShapeValue && glassMeta) {
+      const shapeDisabled = !glassEnabled || glassMeta.shapeDisabled;
+      patternShapeSlider.value = String(glassSettings.patternShape);
+      patternShapeSlider.disabled = shapeDisabled;
+      patternShapeValue.textContent = formatMultiplierLabel(glassSettings.patternShape);
+      if (patternShapeLabel) {
+        patternShapeLabel.textContent = glassMeta.shapeLabel;
+      }
+      patternShapeControl?.classList.toggle('is-muted', shapeDisabled);
     }
 
     if (toggleGlassBtn) {
@@ -689,6 +1041,41 @@ function initShowcase() {
       updateGlassSetting(key, parseFloat(event.target.value));
     });
   }
+
+  for (const btn of glassPatternBtns) {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-glass-pattern');
+      if (id) updateGlassSetting('glassPattern', id);
+    });
+  }
+
+  for (const btn of glassTypeBtns) {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-glass-type');
+      if (id) updateGlassSetting('glassType', id);
+    });
+  }
+
+  patternShapeSlider?.addEventListener('input', (event) => {
+    updateGlassSetting('patternShape', parseFloat(event.target.value));
+  });
+
+  studioSaveBtn?.addEventListener('click', () => {
+    saveCurrentDesign();
+  });
+
+  studioSaveNameInput?.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      saveCurrentDesign();
+    }
+  });
+
+  savedDesignsClearBtn?.addEventListener('click', () => {
+    savedDesigns = [];
+    persistSavedDesigns(savedDesigns);
+    renderSavedDesigns();
+  });
 
   toggleGlassBtn?.addEventListener('click', () => {
     glassEnabled = !glassEnabled;
@@ -903,6 +1290,15 @@ function initShowcase() {
         );
       }
     },
+    reorderStudioColors(fromIndex, toIndex) {
+      reorderStudioColors(fromIndex, toIndex, false);
+    },
+    saveCurrentDesign() {
+      return saveCurrentDesign();
+    },
+    getSavedDesigns() {
+      return savedDesigns.map((d) => ({ ...d }));
+    },
     setStudioPatternParams(params) {
       patternParamsByPattern[studioPatternId] = clampPatternParams(studioPatternId, params);
       syncStudioUI();
@@ -938,6 +1334,7 @@ function initShowcase() {
   // Initial synchronous render & optional continuous loop
   syncToolbarUI();
   syncStudioUI();
+  renderSavedDesigns();
   applyOptics(false);
   applyStudioState(false);
   renderAll(simTime, true);
@@ -949,6 +1346,7 @@ function initShowcase() {
     cancelScheduledLoop();
     window.clearTimeout(copyResetTimer);
     window.clearTimeout(copyPaletteTimer);
+    window.clearTimeout(saveBtnTimer);
     for (const banner of banners) {
       banner.dispose();
     }

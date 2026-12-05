@@ -196,6 +196,94 @@ export const PATTERNS = [
     name: 'Radial Bloom',
     description: 'Dual orbiting sunlit halos and expanding concentric rings',
   },
+  {
+    id: 'solar_caustics',
+    index: 5,
+    name: 'Solar Caustics',
+    description: 'Shimmering sunlit water-caustic light webs over pastel tides',
+  },
+  {
+    id: 'spiral_vortex',
+    index: 6,
+    name: 'Spiral Vortex',
+    description: 'Hypnotic drifting logarithmic pastel ribbon pinwheel',
+  },
+  {
+    id: 'chromatic_dunes',
+    index: 7,
+    name: 'Chromatic Dunes',
+    description: 'Parallax-layered translucent silk horizon strata',
+  },
 ];
 
 export const PATTERN_BY_ID = Object.fromEntries(PATTERNS.map((pattern) => [pattern.id, pattern]));
+
+export const GLASS_PATTERNS = [
+  {
+    id: 'c_curve',
+    index: 0,
+    name: 'C-Curve',
+    description: 'Concave arched architectural splines',
+  },
+  {
+    id: 's_curve',
+    index: 1,
+    name: 'S-Curve',
+    description: 'Sinuous serpentine S-wave flutes',
+  },
+  {
+    id: 'straight',
+    index: 2,
+    name: 'Straight',
+    description: 'Crisp geometric parallel flutes',
+  },
+  {
+    id: 'chevron',
+    index: 3,
+    name: 'Chevron',
+    description: 'Bold herringbone V-angled flutes',
+  },
+  {
+    id: 'waffle_grid',
+    index: 4,
+    name: 'Waffle Grid',
+    description: 'Intersecting orthogonal cross-ribbed glass blocks',
+  },
+  {
+    id: 'concentric_ripples',
+    index: 5,
+    name: 'Concentric',
+    description: 'Architectural bullseye Fresnel glass rings',
+  },
+];
+
+export const GLASS_PATTERN_BY_ID = Object.fromEntries(GLASS_PATTERNS.map((p) => [p.id, p]));
+
+export const GLASS_TYPES = [
+  {
+    id: 'reeded_convex',
+    index: 0,
+    name: 'Reeded Convex',
+    description: 'Rounded cylindrical shingled glass rods',
+  },
+  {
+    id: 'concave_fluted',
+    index: 1,
+    name: 'Concave Fluted',
+    description: 'Inverted carved hollow channels with crisp outer ridges',
+  },
+  {
+    id: 'faceted_prism',
+    index: 2,
+    name: 'Faceted Prism',
+    description: 'Sharp geometric triangular crystal planes',
+  },
+  {
+    id: 'soft_pillow',
+    index: 3,
+    name: 'Soft Pillow',
+    description: 'Continuous sinusoidal wave-glass ripples',
+  },
+];
+
+export const GLASS_TYPE_BY_ID = Object.fromEntries(GLASS_TYPES.map((t) => [t.id, t]));

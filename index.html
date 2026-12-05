@@ -113,7 +113,47 @@
 
       <div id="glass-drawer" class="glass-drawer" role="region" aria-label="Fluted glass optical controls">
         <div class="glass-drawer-inner">
-          <div class="drawer-grid">
+          <div class="glass-drawer-main">
+            <div class="glass-mode-rows">
+              <div class="glass-mode-row">
+                <span class="studio-row-label">Glass Pattern</span>
+                <div class="glass-mode-bar">
+                  <div class="studio-pills" role="group" aria-label="Glass spline patterns">
+                    <button type="button" class="glass-pill" data-glass-pattern="c_curve" aria-pressed="true">C-Curve</button>
+                    <button type="button" class="glass-pill" data-glass-pattern="s_curve" aria-pressed="false">S-Curve</button>
+                    <button type="button" class="glass-pill" data-glass-pattern="straight" aria-pressed="false">Straight</button>
+                    <button type="button" class="glass-pill" data-glass-pattern="chevron" aria-pressed="false">Chevron</button>
+                    <button type="button" class="glass-pill" data-glass-pattern="waffle_grid" aria-pressed="false">Waffle Grid</button>
+                    <button type="button" class="glass-pill" data-glass-pattern="concentric_ripples" aria-pressed="false">Concentric</button>
+                  </div>
+                  <div class="speed-control glass-shape-control" id="pattern-shape-control">
+                    <label id="pattern-shape-label" for="pattern-shape-slider" class="control-label">Bow Balance</label>
+                    <input
+                      id="pattern-shape-slider"
+                      type="range"
+                      min="0.2"
+                      max="2.5"
+                      step="0.05"
+                      value="1"
+                      aria-label="Glass pattern shape"
+                    />
+                    <output id="pattern-shape-value" for="pattern-shape-slider" class="speed-readout">1.00×</output>
+                  </div>
+                </div>
+              </div>
+
+              <div class="glass-mode-row">
+                <span class="studio-row-label">Glass Type</span>
+                <div class="studio-pills" role="group" aria-label="Glass cross-section optical profiles">
+                  <button type="button" class="glass-pill" data-glass-type="reeded_convex" aria-pressed="true">Reeded Convex</button>
+                  <button type="button" class="glass-pill" data-glass-type="concave_fluted" aria-pressed="false">Concave Fluted</button>
+                  <button type="button" class="glass-pill" data-glass-type="faceted_prism" aria-pressed="false">Faceted Prism</button>
+                  <button type="button" class="glass-pill" data-glass-type="soft_pillow" aria-pressed="false">Soft Pillow</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="drawer-grid">
             <div class="drawer-control">
               <div class="drawer-control-head">
                 <label for="rib-curve-slider" class="control-label">Rib Curve</label>
@@ -146,9 +186,9 @@
               <input id="angle-slider" class="drawer-slider" type="range" min="-45" max="45" step="0.5" value="26.5" />
             </div>
 
-            <div class="drawer-control">
+            <div class="drawer-control" id="curvature-control">
               <div class="drawer-control-head">
-                <label for="curvature-slider" class="control-label">Sweep Bend</label>
+                <label id="curvature-label" for="curvature-slider" class="control-label">Sweep Bend</label>
                 <output id="curvature-value" for="curvature-slider" class="speed-readout">0.21</output>
               </div>
               <input id="curvature-slider" class="drawer-slider" type="range" min="0" max="0.45" step="0.01" value="0.21" />
@@ -177,6 +217,7 @@
               </div>
               <input id="frost-slider" class="drawer-slider" type="range" min="0" max="2.5" step="0.05" value="1" />
             </div>
+            </div>
           </div>
 
           <div class="drawer-actions">
@@ -203,6 +244,17 @@
             <span id="studio-status-badge" class="studio-badge">Preset: Cyber Violet</span>
           </div>
           <div class="studio-header-actions">
+            <div class="save-design-group">
+              <input
+                id="studio-save-name"
+                class="save-name-input"
+                type="text"
+                maxlength="48"
+                placeholder="Name this design…"
+                aria-label="Design name to save"
+              />
+              <button id="studio-save-btn" type="button" class="control-btn control-btn--primary control-btn--compact">Save Design</button>
+            </div>
             <button id="studio-randomize" type="button" class="control-btn control-btn--compact">Randomize</button>
             <button id="studio-reset-pattern" type="button" class="control-btn control-btn--compact">Reset Pattern</button>
             <button id="studio-reset-preset" type="button" class="control-btn control-btn--compact">Reset Preset</button>
@@ -274,6 +326,9 @@
                 <button type="button" class="pattern-pill" data-studio-pattern="liquid_marble" aria-pressed="false">Liquid Marble</button>
                 <button type="button" class="pattern-pill" data-studio-pattern="prismatic_stripes" aria-pressed="false">Prismatic Stripes</button>
                 <button type="button" class="pattern-pill" data-studio-pattern="radial_bloom" aria-pressed="false">Radial Bloom</button>
+                <button type="button" class="pattern-pill" data-studio-pattern="solar_caustics" aria-pressed="false">Solar Caustics</button>
+                <button type="button" class="pattern-pill" data-studio-pattern="spiral_vortex" aria-pressed="false">Spiral Vortex</button>
+                <button type="button" class="pattern-pill" data-studio-pattern="chromatic_dunes" aria-pressed="false">Chromatic Dunes</button>
               </div>
               <label class="apply-all-toggle" for="studio-apply-all">
                 <input id="studio-apply-all" type="checkbox" />
@@ -352,6 +407,17 @@
             </div>
           </div>
         </div>
+      </section>
+
+      <section id="saved-designs-section" class="saved-designs-section" aria-labelledby="title-saved-designs" hidden>
+        <div class="gallery-divider saved-designs-header">
+          <div class="studio-title-group">
+            <h2 id="title-saved-designs" class="gallery-divider-title">Saved Designs</h2>
+            <span id="saved-designs-count" class="studio-badge">0 saved</span>
+          </div>
+          <button id="saved-designs-clear" type="button" class="load-studio-btn">Clear All</button>
+        </div>
+        <div id="saved-designs-grid" class="saved-designs-grid"></div>
       </section>
 
       <div class="gallery-divider" role="heading" aria-level="2">
