@@ -48,6 +48,17 @@ body {
   display: none !important;
 }
 
+/* Single GPU-direct full-viewport WebGL canvas (zero 2D canvas blits) */
+.fluted-gl-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+  display: block;
+}
+
 /* ================================================================ */
 /* TOP NAVIGATION BAR                                               */
 /* ================================================================ */
@@ -56,9 +67,7 @@ body {
   position: sticky;
   top: 0;
   z-index: 30;
-  background-color: rgba(250, 251, 253, 0.88);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background-color: var(--bg-page);
   border-bottom: 1px solid var(--border-hairline);
 }
 
@@ -288,6 +297,8 @@ body {
 /* ================================================================ */
 
 .showcase-page {
+  position: relative;
+  z-index: 2;
   max-width: 1400px;
   margin: 0 auto;
   padding: 48px 32px 104px;
@@ -387,7 +398,7 @@ body {
   overflow: hidden;
   cursor: pointer;
   text-align: left;
-  background-color: var(--bg-subtle);
+  background-color: transparent;
   box-shadow: var(--shadow-card);
   transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 240ms ease;
 }
@@ -423,7 +434,7 @@ body {
   overflow: hidden;
   cursor: pointer;
   text-align: left;
-  background-color: var(--bg-subtle);
+  background-color: transparent;
   box-shadow: var(--shadow-card);
   isolation: isolate;
   transition: transform 260ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 260ms ease;
@@ -489,10 +500,8 @@ body {
   gap: 12px;
   padding: 10px 14px;
   border-radius: 14px;
-  background-color: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.78);
+  background-color: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.86);
   box-shadow: 0 6px 20px rgba(17, 19, 24, 0.09);
   opacity: 0;
   transform: translateY(8px);
@@ -598,6 +607,8 @@ body {
 /* ================================================================ */
 
 .studio-page {
+  position: relative;
+  z-index: 2;
   max-width: 1480px;
   margin: 0 auto;
   padding: 20px 28px 44px;
@@ -1096,6 +1107,42 @@ body {
   min-width: 0;
 }
 
+/* Vertical / Mobile stage toggle bar (hidden on desktop split view) */
+.mobile-stage-switcher {
+  display: none;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background-color: #eef1f6;
+  border: 1px solid var(--border-hairline);
+}
+
+.mobile-stage-btn {
+  height: 32px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.mobile-stage-btn[aria-pressed='true'] {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: 0 1px 3px rgba(17, 19, 24, 0.08);
+}
+
+.mobile-stage-btn:focus-visible {
+  outline: 2px solid var(--accent-focus);
+  outline-offset: 2px;
+}
+
 .output-stage {
   flex: 1 1 0;
   min-height: 0;
@@ -1157,12 +1204,12 @@ body {
   border-radius: 20px;
   overflow: hidden;
   isolation: isolate;
-  background-color: #eceff5;
+  background-color: transparent;
   box-shadow: inset 0 0 0 1px rgba(17, 19, 24, 0.08), var(--shadow-card);
 }
 
 .output-frame--glass-test {
-  background-color: #eef1f6;
+  background-color: transparent;
 }
 
 /* Optional Preview UI Card overlay inside Studio Combined Output */
@@ -1272,8 +1319,8 @@ body {
 /* RESPONSIVE BREAKPOINTS                                           */
 /* ================================================================ */
 
-/* Vertical / Medium screens (tablets & portrait monitors): gap-free 2-column rhythm */
-@media (max-width: 1100px) {
+/* Vertical / Medium screens (tablets & portrait monitors): gap-free 2-col Showcase + Pinned Single-Banner Studio */
+@media (max-width: 1024px) {
   .showcase-page {
     padding: 36px 24px 80px;
     gap: 44px;
@@ -1295,11 +1342,6 @@ body {
     grid-row: span 1;
   }
 
-  .bento-card--closing {
-    grid-column: span 1;
-    grid-row: span 1;
-  }
-
   .bento-card--half,
   .bento-card--square {
     grid-column: span 1;
@@ -1311,45 +1353,135 @@ body {
     grid-row: span 2;
   }
 
+  /* Viewport-locked Vertical Studio: pinned single banner on top, scrollable controls on bottom */
+  body.is-studio-view {
+    height: 100dvh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  body.is-studio-view .topbar {
+    flex: 0 0 auto;
+    position: relative;
+  }
+
+  body.is-studio-view .studio-page {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    max-width: none;
+    padding: 0;
+    overflow: hidden;
+  }
+
   .studio-workbench {
-    grid-template-columns: 1fr;
+    height: 100%;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
   }
 
   .studio-output-pane {
     order: -1;
     position: static;
+    flex: 0 0 auto;
+    width: 100%;
     height: auto;
     min-height: 0;
-  }
-
-  .output-frame {
-    aspect-ratio: 2.8 / 1;
-    flex: 0 0 auto;
-  }
-}
-
-/* Mobile vertical screens: clean single-column stylized proportions, zero empty space */
-@media (max-width: 640px) {
-  .topbar-inner {
-    height: auto;
-    padding: 12px 16px;
-    flex-wrap: wrap;
+    padding: 12px 20px 14px;
     gap: 10px;
+    border-bottom: 1px solid var(--border-hairline);
+    background-color: transparent;
   }
 
-  .brand-sep,
-  .brand-meta {
+  .mobile-stage-switcher {
+    display: grid;
+  }
+
+  .studio-page[data-mobile-stage='wave'] .output-stage:not([data-stage='wave']),
+  .studio-page[data-mobile-stage='glass'] .output-stage:not([data-stage='glass']),
+  .studio-page[data-mobile-stage='combined'] .output-stage:not([data-stage='combined']) {
     display: none;
   }
 
-  .studio-save-bar {
-    width: 100%;
+  .output-stage {
+    flex: 0 0 auto;
+    gap: 6px;
+  }
+
+  .output-stage-head {
+    padding: 0 2px;
+  }
+
+  .output-frame {
+    aspect-ratio: 2.55 / 1;
+    min-height: 0;
+    flex: 0 0 auto;
+  }
+
+  .studio-controls-pane {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    background-color: var(--bg-page);
+    padding: 14px 20px 40px;
+    gap: 14px;
+  }
+
+  .controls-tabs {
+    position: sticky;
+    top: 0;
+    z-index: 15;
+    box-shadow: 0 -14px 0 14px var(--bg-page), 0 4px 12px rgba(17, 19, 24, 0.04);
+  }
+}
+
+/* Mobile vertical screens: clean single-column Showcase + ultra-ergonomic Studio */
+@media (max-width: 640px) {
+  .topbar-inner {
+    height: auto;
+    padding: 10px 14px;
     flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .brand-sep,
+  .brand-meta,
+  .studio-context-text {
+    display: none;
+  }
+
+  .topbar-actions--studio {
+    width: 100%;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .studio-save-bar {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
 
   .save-name-input {
-    flex: 1 1 140px;
+    flex: 1 1 110px;
+    min-width: 90px;
     width: auto;
+    height: 32px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  .topbar-actions--studio .btn {
+    height: 32px;
+    padding: 0 10px;
+    font-size: 12px;
   }
 
   .showcase-page {
@@ -1376,8 +1508,7 @@ body {
   }
 
   .bento-card--wide,
-  .bento-card--half,
-  .bento-card--closing {
+  .bento-card--half {
     grid-column: span 1;
     grid-row: span 1;
     height: auto;
@@ -1398,12 +1529,27 @@ body {
     aspect-ratio: 4 / 5;
   }
 
-  .studio-page {
-    padding: 16px 14px 40px;
+  .studio-output-pane {
+    padding: 10px 14px 12px;
+    gap: 8px;
+  }
+
+  .output-stage-head {
+    display: none;
+  }
+
+  .output-frame {
+    aspect-ratio: 2.05 / 1;
+    border-radius: 16px;
+  }
+
+  .studio-controls-pane {
+    padding: 12px 14px 36px;
   }
 
   .control-card {
-    padding: 16px;
+    padding: 14px;
+    gap: 14px;
   }
 
   .slider-grid {
@@ -1412,10 +1558,6 @@ body {
 
   .slider-tile--span2 {
     grid-column: span 1;
-  }
-
-  .output-frame {
-    aspect-ratio: 2.1 / 1;
   }
 
   .card-hover-cta {

@@ -64,7 +64,7 @@
               class="save-name-input"
               type="text"
               maxlength="48"
-              placeholder="Name your design…"
+              placeholder="Design name…"
               aria-label="Design name"
             />
             <button id="studio-update-btn" type="button" class="btn btn--primary" hidden>Update Preset</button>
@@ -102,7 +102,7 @@
         <div class="gallery-section-head">
           <div class="gallery-section-title-group">
             <h2 id="title-presets-showcase" class="gallery-section-title">Curated Collection</h2>
-            <span id="presets-showcase-count" class="section-count-pill">12</span>
+            <span id="presets-showcase-count" class="section-count-pill">8</span>
           </div>
           <span class="gallery-section-hint">8 color waves · 6 glass geometries · 4 optical profiles</span>
         </div>
@@ -117,6 +117,7 @@
       id="studio-view"
       class="studio-page"
       data-view="studio"
+      data-mobile-stage="combined"
       data-playing="true"
       data-speed="1.00"
       data-refraction="1.60"
@@ -413,10 +414,17 @@
           </section>
         </aside>
 
-        <!-- RIGHT HALF: 3-Stage Live Generator Output -->
-        <section class="studio-output-pane" aria-label="Live three-stage shader output">
+        <!-- RIGHT HALF (Desktop: 3 stacked stages · Vertical/Mobile: pinned single banner + toggle) -->
+        <section class="studio-output-pane" aria-label="Live shader output">
+          <!-- Vertical / Mobile Stage Toggle (hidden on wide desktop) -->
+          <div class="mobile-stage-switcher" role="group" aria-label="Preview layer selector">
+            <button type="button" class="mobile-stage-btn" data-mobile-stage-btn="wave" aria-pressed="false">Color Wave</button>
+            <button type="button" class="mobile-stage-btn" data-mobile-stage-btn="glass" aria-pressed="false">Glass Optics</button>
+            <button type="button" class="mobile-stage-btn" data-mobile-stage-btn="combined" aria-pressed="true">Combined</button>
+          </div>
+
           <!-- Stage 1: Color Wave Only -->
-          <article class="output-stage">
+          <article class="output-stage" data-stage="wave">
             <div class="output-stage-head">
               <div class="output-stage-title-group">
                 <span class="stage-index">01</span>
@@ -430,7 +438,7 @@
           </article>
 
           <!-- Stage 2: Glass Optics Only (over refracted typographic + grid optical test card) -->
-          <article class="output-stage">
+          <article class="output-stage" data-stage="glass">
             <div class="output-stage-head">
               <div class="output-stage-title-group">
                 <span class="stage-index">02</span>
@@ -444,7 +452,7 @@
           </article>
 
           <!-- Stage 3: Combined Output (Color Wave + Glass Optics) -->
-          <article class="output-stage">
+          <article class="output-stage" data-stage="combined">
             <div class="output-stage-head">
               <div class="output-stage-title-group">
                 <span class="stage-index">03</span>

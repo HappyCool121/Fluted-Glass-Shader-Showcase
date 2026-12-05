@@ -441,6 +441,24 @@ export const THEMES = [
 
 export const THEME_BY_ID = Object.fromEntries(THEMES.map((theme) => [theme.id, theme]));
 
+/**
+ * Curated 8-piece Main Showcase subset covering 100% of all 8 color wave patterns,
+ * 6 glass spline geometries, and 4 glass optical types in two symmetrical bento blocks.
+ * All 12 palettes in THEMES remain available inside Studio's Palette Presets picker.
+ */
+export const SHOWCASE_PRESET_IDS = [
+  'cyber_violet',
+  'rose_pearl',
+  'solar_peach',
+  'mint_sky',
+  'sunset_orchid',
+  'cobalt_glacier',
+  'matcha_lime',
+  'lagoon_iris',
+];
+
+export const SHOWCASE_THEMES = SHOWCASE_PRESET_IDS.map((id) => THEME_BY_ID[id]).filter(Boolean);
+
 export const PATTERNS = [
   {
     id: 'silk_waves',

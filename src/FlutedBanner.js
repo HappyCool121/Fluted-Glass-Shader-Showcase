@@ -55,33 +55,46 @@ function safeHexToTuple(hex, fallback = [0.5, 0.5, 1.0]) {
 }
 
 /**
- * Singleton WebGL rendering engine owning strictly ONE WebGLRenderer context.
- * Uses grow-only GPU buffers + setViewport/setScissor sub-rect rendering so
- * differently-sized bento cards NEVER trigger per-frame framebuffer reallocations,
- * achieving smooth 60fps across all Showcase cards and Studio stages.
+ * Singleton GPU-Direct WebGL rendering engine owning strictly ONE full-viewport
+ * `<canvas id="fluted-gl-canvas">` rendered straight to the hardware swapchain
+ * using Three.js `setViewport` + `setScissor` and antialiased rounded-corner masks.
+ *
+ * Eliminates all per-card 2D canvases and WebGL->2D `drawImage()` sync stalls,
+ * delivering crisp native Retina (up to 2x DPR) resolution at smooth 60fps.
  */
 class SharedFlutedEngine {
   constructor() {
     this.isSoftwareGl = detectSoftwareWebGL();
     this.contextLost = false;
-    this.maxW = 2;
-    this.maxH = 2;
+    this.viewW = 0;
+    this.viewH = 0;
+    this.dpr = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
     this.backdropMaxW = 2;
     this.backdropMaxH = 2;
     this.bufferAllocCount = 0;
+    this.renderedLastFrame = 0;
 
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.renderer = new THREE.WebGLRenderer({
       antialias: false,
-      alpha: false,
+      alpha: true,
+      premultipliedAlpha: true,
       powerPreference: 'high-performance',
       depth: false,
       stencil: false,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NoToneMapping;
-    this.renderer.setPixelRatio(1);
-    this.renderer.setScissorTest(true);
+    this.renderer.autoClear = false;
+    this.renderer.setClearColor(0x000000, 0);
+
+    const canvas = this.renderer.domElement;
+    canvas.id = 'fluted-gl-canvas';
+    canvas.className = 'fluted-gl-canvas';
+    canvas.setAttribute('aria-hidden', 'true');
+    if (document.body) {
+      document.body.prepend(canvas);
+    }
 
     this.backdropTarget = new THREE.WebGLRenderTarget(2, 2, {
       minFilter: THREE.LinearFilter,
@@ -115,6 +128,8 @@ class SharedFlutedEngine {
       u_patternParams: { value: new THREE.Vector4(1, 1, 1, 1) },
       u_palette: { value: initialPalette },
       u_paletteCount: { value: 3 },
+      u_sizePx: { value: new THREE.Vector2(800, 260) },
+      u_cornerRadiusPx: { value: 0.0 },
     };
 
     this.backdropScene = new THREE.Scene();
@@ -124,6 +139,7 @@ class SharedFlutedEngine {
       fragmentShader: BACKDROP_FRAGMENT_SHADER,
       depthTest: false,
       depthWrite: false,
+      transparent: false,
     });
     this.backdropScene.add(new THREE.Mesh(this.geometry, this.backdropMaterial));
 
@@ -149,6 +165,8 @@ class SharedFlutedEngine {
       u_neutralGlass: { value: 0.0 },
       u_backdropUvScale: { value: new THREE.Vector2(1, 1) },
       u_backdropUvHalfTexel: { value: new THREE.Vector2(0, 0) },
+      u_sizePx: { value: new THREE.Vector2(800, 260) },
+      u_cornerRadiusPx: { value: 22.0 },
       u_colorAccent: { value: new THREE.Vector3(0.65, 0.93, 1.0) },
       u_colorHighlight: { value: new THREE.Vector3(0.98, 1.0, 1.0) },
       u_creviceTint: { value: new THREE.Vector3(0.42, 0.38, 0.87) },
@@ -164,12 +182,13 @@ class SharedFlutedEngine {
       fragmentShader: FLUTED_GLASS_FRAGMENT_SHADER,
       depthTest: false,
       depthWrite: false,
+      transparent: false,
     });
     this.glassScene.add(new THREE.Mesh(this.geometry, this.glassMaterial));
 
     this.testBackdrop = new GlassTestBackdrop();
 
-    this.renderer.domElement.addEventListener(
+    canvas.addEventListener(
       'webglcontextlost',
       (event) => {
         event.preventDefault();
@@ -177,22 +196,30 @@ class SharedFlutedEngine {
       },
       false,
     );
-    this.renderer.domElement.addEventListener(
+    canvas.addEventListener(
       'webglcontextrestored',
       () => {
         this.contextLost = false;
+        this.syncViewportSize();
       },
       false,
     );
+
+    this.syncViewportSize();
   }
 
-  ensureRendererMinSize(pixelW, pixelH) {
-    const reqW = Math.max(2, Math.round(pixelW));
-    const reqH = Math.max(2, Math.round(pixelH));
-    if (reqW > this.maxW || reqH > this.maxH) {
-      this.maxW = Math.max(this.maxW, reqW);
-      this.maxH = Math.max(this.maxH, reqH);
-      this.renderer.setSize(this.maxW, this.maxH, false);
+  syncViewportSize() {
+    if (this.contextLost) return;
+    const nextW = Math.max(1, Math.round(window.innerWidth));
+    const nextH = Math.max(1, Math.round(window.innerHeight));
+    const nextDpr = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+
+    if (nextW !== this.viewW || nextH !== this.viewH || nextDpr !== this.dpr) {
+      this.viewW = nextW;
+      this.viewH = nextH;
+      this.dpr = nextDpr;
+      this.renderer.setPixelRatio(nextDpr);
+      this.renderer.setSize(nextW, nextH, false);
       this.bufferAllocCount += 1;
     }
   }
@@ -208,57 +235,113 @@ class SharedFlutedEngine {
     }
   }
 
-  renderBanner(banner) {
-    if (this.contextLost || banner.isDisposed) return;
-    const { pixelWidth, pixelHeight, ctx2d } = banner;
-    if (!ctx2d || pixelWidth < 2 || pixelHeight < 2) return;
+  /**
+   * Render all visible active banners in ONE single GPU swapchain submission.
+   * Zero 2D canvases, zero `ctx2d.drawImage` flushes, full native Retina sharpness.
+   *
+   * @param {FlutedBanner[]} banners
+   */
+  renderFrame(banners) {
+    if (this.contextLost) return;
+    this.syncViewportSize();
 
-    this.ensureRendererMinSize(pixelWidth, pixelHeight);
+    const viewW = this.viewW;
+    const viewH = this.viewH;
+    const dpr = this.dpr;
 
-    const aspect = pixelWidth / pixelHeight;
-    const mode = banner.renderMode;
-    const gs = banner.glassSettings;
+    // Clear full-viewport canvas once to transparent
+    this.renderer.setRenderTarget(null);
+    this.renderer.setScissorTest(false);
+    this.renderer.setViewport(0, 0, viewW, viewH);
+    this.renderer.clear(true, false, false);
+    this.renderer.setScissorTest(true);
 
-    if (mode === 'glass_only') {
-      const glassPat = GLASS_PATTERN_BY_ID[gs.glassPattern];
-      const glassTyp = GLASS_TYPE_BY_ID[gs.glassType];
-      const testTex = this.testBackdrop.update({
-        width: pixelWidth,
-        height: pixelHeight,
-        glassTypeName: glassTyp ? glassTyp.name : 'Reeded Convex',
-        glassPatternName: glassPat ? glassPat.name : 'C-Curve',
-        fluteCount: gs.fluteCount,
-        angleDeg: gs.angleDeg,
-        refraction: gs.refraction,
-      });
+    let drawn = 0;
 
-      this.glassUniforms.u_backdropUvScale.value.set(1, 1);
-      this.glassUniforms.u_backdropUvHalfTexel.value.set(0, 0);
-      this.uploadGlassUniforms(banner, aspect, testTex, 1.0, 1.0);
-      this.renderer.setRenderTarget(null);
-      this.renderer.setViewport(0, 0, pixelWidth, pixelHeight);
-      this.renderer.setScissor(0, 0, pixelWidth, pixelHeight);
-      this.renderer.render(this.glassScene, this.camera);
-    } else {
-      this.uploadBackdropUniforms(banner, aspect);
-      if (mode === 'wave_only' || !banner.glassEnabled) {
+    for (const banner of banners) {
+      if (!banner || banner.isDisposed) continue;
+      const el = banner.containerEl;
+      if (!el || el.offsetWidth < 2 || el.offsetHeight < 2) continue;
+
+      const rect = el.getBoundingClientRect();
+      if (
+        rect.width < 2 ||
+        rect.height < 2 ||
+        rect.bottom <= 0 ||
+        rect.top >= viewH ||
+        rect.right <= 0 ||
+        rect.left >= viewW
+      ) {
+        continue;
+      }
+
+      const vpX = rect.left;
+      const vpY = viewH - rect.bottom;
+      const vpW = rect.width;
+      const vpH = rect.height;
+
+      const scLeft = Math.max(0, Math.floor(vpX));
+      const scBottom = Math.max(0, Math.floor(vpY));
+      const scRight = Math.min(viewW, Math.ceil(vpX + vpW));
+      const scTop = Math.min(viewH, Math.ceil(vpY + vpH));
+      const scW = scRight - scLeft;
+      const scH = scTop - scBottom;
+      if (scW <= 0 || scH <= 0) continue;
+
+      banner.cssWidth = vpW;
+      banner.cssHeight = vpH;
+      const aspect = vpW / vpH;
+      const mode = banner.renderMode;
+      const gs = banner.glassSettings;
+      const cornerRadius = banner.cornerRadiusPx;
+
+      if (mode === 'glass_only') {
+        const glassPat = GLASS_PATTERN_BY_ID[gs.glassPattern];
+        const glassTyp = GLASS_TYPE_BY_ID[gs.glassType];
+        const testTex = this.testBackdrop.update({
+          width: Math.round(vpW * dpr),
+          height: Math.round(vpH * dpr),
+          glassTypeName: glassTyp ? glassTyp.name : 'Reeded Convex',
+          glassPatternName: glassPat ? glassPat.name : 'C-Curve',
+          fluteCount: gs.fluteCount,
+          angleDeg: gs.angleDeg,
+          refraction: gs.refraction,
+        });
+
+        this.glassUniforms.u_backdropUvScale.value.set(1, 1);
+        this.glassUniforms.u_backdropUvHalfTexel.value.set(0, 0);
+        this.glassUniforms.u_sizePx.value.set(vpW, vpH);
+        this.glassUniforms.u_cornerRadiusPx.value = cornerRadius;
+        this.uploadGlassUniforms(banner, aspect, testTex, 1.0, 1.0);
+
         this.renderer.setRenderTarget(null);
-        this.renderer.setViewport(0, 0, pixelWidth, pixelHeight);
-        this.renderer.setScissor(0, 0, pixelWidth, pixelHeight);
+        this.renderer.setScissorTest(true);
+        this.renderer.setViewport(vpX, vpY, vpW, vpH);
+        this.renderer.setScissor(scLeft, scBottom, scW, scH);
+        this.renderer.render(this.glassScene, this.camera);
+      } else if (mode === 'wave_only' || !banner.glassEnabled) {
+        this.uploadBackdropUniforms(banner, aspect, vpW, vpH, cornerRadius);
+
+        this.renderer.setRenderTarget(null);
+        this.renderer.setScissorTest(true);
+        this.renderer.setViewport(vpX, vpY, vpW, vpH);
+        this.renderer.setScissor(scLeft, scBottom, scW, scH);
         this.renderer.render(this.backdropScene, this.camera);
       } else {
-        // Pass 1 into grow-only offscreen RenderTarget (half-res on Showcase for 4x fragment speedup)
-        const scale = banner.halfResBackdrop ? 0.5 : 1.0;
-        const bw = Math.max(2, Math.round(pixelWidth * scale));
-        const bh = Math.max(2, Math.round(pixelHeight * scale));
+        // Full-res Pass 1 into grow-only offscreen WebGLRenderTarget (raw texel viewport)
+        const scale = banner.backdropScale ?? 1.0;
+        const bw = Math.max(2, Math.round(vpW * dpr * scale));
+        const bh = Math.max(2, Math.round(vpH * dpr * scale));
         this.ensureBackdropMinSize(bw, bh);
 
+        this.uploadBackdropUniforms(banner, aspect, bw, bh, 0.0);
+        this.backdropTarget.viewport.set(0, 0, bw, bh);
+        this.backdropTarget.scissor.set(0, 0, bw, bh);
+        this.backdropTarget.scissorTest = true;
         this.renderer.setRenderTarget(this.backdropTarget);
-        this.renderer.setViewport(0, 0, bw, bh);
-        this.renderer.setScissor(0, 0, bw, bh);
         this.renderer.render(this.backdropScene, this.camera);
 
-        // Pass 2 samples strictly inside [0..bw/maxW, 0..bh/maxH] with half-texel guard
+        // Pass 2 directly into screen swapchain with antialiased rounded corners
         this.glassUniforms.u_backdropUvScale.value.set(
           bw / this.backdropMaxW,
           bh / this.backdropMaxH,
@@ -267,30 +350,24 @@ class SharedFlutedEngine {
           0.5 / this.backdropMaxW,
           0.5 / this.backdropMaxH,
         );
+        this.glassUniforms.u_sizePx.value.set(vpW, vpH);
+        this.glassUniforms.u_cornerRadiusPx.value = cornerRadius;
         this.uploadGlassUniforms(banner, aspect, this.backdropTarget.texture, 1.0, 0.0);
 
         this.renderer.setRenderTarget(null);
-        this.renderer.setViewport(0, 0, pixelWidth, pixelHeight);
-        this.renderer.setScissor(0, 0, pixelWidth, pixelHeight);
+        this.renderer.setScissorTest(true);
+        this.renderer.setViewport(vpX, vpY, vpW, vpH);
+        this.renderer.setScissor(scLeft, scBottom, scW, scH);
         this.renderer.render(this.glassScene, this.camera);
       }
+
+      drawn += 1;
     }
 
-    // WebGL viewport (0, 0, w, h) sits at bottom-left; top-down Canvas 2D source Y is maxH - h
-    ctx2d.drawImage(
-      this.renderer.domElement,
-      0,
-      this.maxH - pixelHeight,
-      pixelWidth,
-      pixelHeight,
-      0,
-      0,
-      pixelWidth,
-      pixelHeight,
-    );
+    this.renderedLastFrame = drawn;
   }
 
-  uploadBackdropUniforms(banner, aspect) {
+  uploadBackdropUniforms(banner, aspect, sizeW, sizeH, cornerRadiusPx) {
     const u = this.backdropUniforms;
     const pal = banner.palette;
     const rgb = banner.cachedRgb;
@@ -326,6 +403,8 @@ class SharedFlutedEngine {
       banner.patternParams[2],
       banner.patternParams[3],
     );
+    u.u_sizePx.value.set(sizeW, sizeH);
+    u.u_cornerRadiusPx.value = cornerRadiusPx;
   }
 
   uploadGlassUniforms(banner, aspect, backdropTexture, glassEnabledVal, neutralGlassVal) {
@@ -383,11 +462,13 @@ class SharedFlutedEngine {
 
   getStats() {
     return {
-      maxW: this.maxW,
-      maxH: this.maxH,
+      viewW: this.viewW,
+      viewH: this.viewH,
+      dpr: this.dpr,
       backdropMaxW: this.backdropMaxW,
       backdropMaxH: this.backdropMaxH,
       bufferAllocCount: this.bufferAllocCount,
+      renderedLastFrame: this.renderedLastFrame,
     };
   }
 
@@ -398,6 +479,7 @@ class SharedFlutedEngine {
     this.backdropMaterial.dispose();
     this.glassMaterial.dispose();
     this.renderer.dispose();
+    this.renderer.domElement.remove();
   }
 }
 
@@ -418,8 +500,8 @@ export function disposeSharedFlutedEngine() {
 }
 
 /**
- * Lightweight banner surface backed by the singleton SharedFlutedEngine.
- * Supports three render modes: 'combined' (default), 'wave_only', and 'glass_only'.
+ * Lightweight logical banner surface rendered directly onto the shared
+ * GPU-direct full-viewport WebGL canvas (zero 2D canvas overhead).
  */
 export class FlutedBanner {
   /**
@@ -429,23 +511,21 @@ export class FlutedBanner {
    * @param {'combined' | 'wave_only' | 'glass_only'} [options.renderMode='combined']
    * @param {boolean} [options.aspectAwareFlutes=true]
    * @param {number} [options.speedMultiplier=1.0]
-   * @param {number} [options.maxDpr=1.5]
-   * @param {boolean} [options.halfResBackdrop=false]
-   * @param {string} [options.rootMargin='40px 0px']
+   * @param {number} [options.cornerRadiusPx=22]
+   * @param {number} [options.backdropScale=1.0]
    */
   constructor(containerEl, themeConfig, options = {}) {
     this.containerEl = containerEl;
     this.engine = getSharedFlutedEngine();
     this.isSoftwareGl = this.engine.isSoftwareGl;
-    this.isVisible = true;
     this.isDisposed = false;
     this.time = 0;
 
     this.renderMode = options.renderMode || 'combined';
     this.aspectAwareFlutes = options.aspectAwareFlutes !== false;
     this.speedMultiplier = Number.isFinite(options.speedMultiplier) ? options.speedMultiplier : 1.0;
-    this.maxDpr = Number.isFinite(options.maxDpr) ? Math.max(0.5, options.maxDpr) : 1.5;
-    this.halfResBackdrop = Boolean(options.halfResBackdrop);
+    this.cornerRadiusPx = Number.isFinite(options.cornerRadiusPx) ? options.cornerRadiusPx : 22;
+    this.backdropScale = Number.isFinite(options.backdropScale) ? options.backdropScale : 1.0;
 
     this.palette = {
       colorLeft: themeConfig.colorLeft || '#7B64FA',
@@ -478,36 +558,8 @@ export class FlutedBanner {
     this.cardRect = [0, -0.2, 0.5, 0.35];
     this.cardRadius = 0.072;
 
-    this.canvas = document.createElement('canvas');
-    this.canvas.setAttribute('aria-hidden', 'true');
-    this.ctx2d = this.canvas.getContext('2d', { alpha: false });
-    this.containerEl.appendChild(this.canvas);
-
     this.cssWidth = 0;
     this.cssHeight = 0;
-    this.pixelWidth = 0;
-    this.pixelHeight = 0;
-
-    this.resize();
-
-    this.resizeObserver = new ResizeObserver(() => {
-      this.resize();
-      this.render(true);
-    });
-    this.resizeObserver.observe(this.containerEl);
-
-    this.intersectionObserver = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          this.isVisible = entry.isIntersecting;
-          if (this.isVisible) {
-            this.render(true);
-          }
-        }
-      },
-      { rootMargin: options.rootMargin || '40px 0px' },
-    );
-    this.intersectionObserver.observe(this.containerEl);
   }
 
   _buildCachedRgb() {
@@ -531,47 +583,23 @@ export class FlutedBanner {
     };
   }
 
-  resize() {
-    if (this.isDisposed) return;
-    const rect = this.containerEl.getBoundingClientRect();
-    const width = Math.max(2, Math.round(rect.width));
-    const height = Math.max(2, Math.round(rect.height));
-    const dpr = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, this.maxDpr);
-
-    this.cssWidth = width;
-    this.cssHeight = height;
-    const pw = Math.max(2, Math.round(width * dpr));
-    const ph = Math.max(2, Math.round(height * dpr));
-
-    if (this.pixelWidth !== pw || this.pixelHeight !== ph) {
-      this.pixelWidth = pw;
-      this.pixelHeight = ph;
-      this.canvas.width = pw;
-      this.canvas.height = ph;
-    }
-  }
-
-  setRenderMode(mode, forceRender = true) {
+  setRenderMode(mode) {
     this.renderMode = mode;
-    if (forceRender) this.render(true);
   }
 
-  setGlassEnabled(enabled, forceRender = true) {
+  setGlassEnabled(enabled) {
     this.glassEnabled = Boolean(enabled);
-    if (forceRender) this.render(true);
   }
 
-  setRefraction(strength, forceRender = true) {
+  setRefraction(strength) {
     this.glassSettings = clampGlassSettings({ ...this.glassSettings, refraction: strength });
-    if (forceRender) this.render(true);
   }
 
-  setPattern(patternIndex, forceRender = true) {
+  setPattern(patternIndex) {
     this.patternIndex = Number(patternIndex) || 0;
-    if (forceRender) this.render(true);
   }
 
-  setPatternParams(paramsTuple, forceRender = true) {
+  setPatternParams(paramsTuple) {
     if (!Array.isArray(paramsTuple) || paramsTuple.length < 4) return;
     this.patternParams = [
       Number(paramsTuple[0]),
@@ -579,10 +607,9 @@ export class FlutedBanner {
       Number(paramsTuple[2]),
       Number(paramsTuple[3]),
     ];
-    if (forceRender) this.render(true);
   }
 
-  setPalette(palette, forceRender = true) {
+  setPalette(palette) {
     if (!palette) return;
     this.palette = {
       ...this.palette,
@@ -593,78 +620,34 @@ export class FlutedBanner {
           : this.palette.colors,
     };
     this.cachedRgb = this._buildCachedRgb();
-    if (forceRender) this.render(true);
   }
 
-  setGlassSettings(settings, forceRender = true) {
+  setGlassSettings(settings) {
     this.glassSettings = clampGlassSettings(settings);
-    if (forceRender) this.render(true);
   }
 
-  setCardLens(enabled, forceRender = true) {
+  setCardLens(enabled) {
     this.cardLens = Boolean(enabled);
-    if (forceRender) this.render(true);
   }
 
-  setCardLensRect(cx, cy, halfW, halfH, radius, forceRender = true) {
+  setCardLensRect(cx, cy, halfW, halfH, radius) {
     this.cardRect = [cx, cy, halfW, halfH];
     this.cardRadius = radius;
-    if (forceRender && this.cardLens) this.render(true);
   }
 
   setSpeedMultiplier(mult) {
     this.speedMultiplier = Number.isFinite(mult) ? mult : 1.0;
   }
 
-  setTime(seconds, forceRender = false) {
-    // Glass Optics diagnostic mode is stationary (independent of u_time)
-    if (this.renderMode === 'glass_only' && !forceRender) return;
+  setTime(seconds) {
     this.time = seconds * this.speedMultiplier;
-    this.render(forceRender);
-  }
-
-  render(force = false) {
-    if (this.isDisposed) return;
-    if (!force && !this.isVisible) return;
-    if (this.pixelWidth < 2 || this.pixelHeight < 2) {
-      this.resize();
-    }
-    this.engine.renderBanner(this);
   }
 
   getGLContext() {
     return this.engine.getGLContext();
   }
 
-  captureSnapshot(maxWidth = 720) {
-    if (this.isDisposed) return null;
-    try {
-      this.render(true);
-      const srcW = this.canvas.width;
-      const srcH = this.canvas.height;
-      if (!srcW || !srcH) return null;
-      const scale = Math.min(1, maxWidth / srcW);
-      const outW = Math.max(1, Math.round(srcW * scale));
-      const outH = Math.max(1, Math.round(srcH * scale));
-      const offscreen = document.createElement('canvas');
-      offscreen.width = outW;
-      offscreen.height = outH;
-      const ctx = offscreen.getContext('2d');
-      if (!ctx) return null;
-      ctx.drawImage(this.canvas, 0, 0, outW, outH);
-      return offscreen.toDataURL('image/jpeg', 0.84);
-    } catch {
-      return null;
-    }
-  }
-
   dispose() {
-    if (this.isDisposed) return;
     this.isDisposed = true;
-    this.resizeObserver?.disconnect();
-    this.intersectionObserver?.disconnect();
-    if (this.canvas.parentNode === this.containerEl) {
-      this.containerEl.removeChild(this.canvas);
-    }
   }
 }

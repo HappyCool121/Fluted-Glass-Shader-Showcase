@@ -74,6 +74,11 @@ const SIMPLEX_NOISE_GLSL = /* glsl */ `
     vec3 magic = vec3(0.06711056, 0.00583715, 52.9829189);
     return fract(magic.z * fract(dot(fragCoord, magic.xy)));
   }
+
+  float sdRoundedBox(vec2 p, vec2 b, float r) {
+    vec2 q = abs(p) - b + r;
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+  }
 `;
 
 /**
@@ -106,6 +111,8 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
   uniform vec4 u_patternParams;
   uniform vec3 u_palette[8];
   uniform float u_paletteCount;
+  uniform vec2 u_sizePx;
+  uniform float u_cornerRadiusPx;
 
   ${SIMPLEX_NOISE_GLSL}
 
@@ -519,9 +526,17 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
       col = patternChromaticDunes(p, vUv, t, whiteAmt, deepLeft, deepMid, u_patternParams);
     }
 
-    // Anti-banding dither on raw backdrop pass
+    // Anti-banding dither on raw backdrop pass + optional antialiased rounded-corner mask
     float dither = (interleavedGradientNoise(gl_FragCoord.xy) - 0.5) * (1.2 / 255.0);
-    gl_FragColor = vec4(clamp(col + dither, 0.0, 1.0), 1.0);
+    float alpha = 1.0;
+    if (u_cornerRadiusPx > 0.5) {
+      vec2 qPx = (vUv - 0.5) * u_sizePx;
+      float cornerDist = sdRoundedBox(qPx, u_sizePx * 0.5, u_cornerRadiusPx);
+      alpha = 1.0 - smoothstep(-0.75, 0.75, cornerDist);
+      if (alpha <= 0.001) discard;
+    }
+    vec3 finalCol = clamp(col + dither, 0.0, 1.0);
+    gl_FragColor = vec4(finalCol * alpha, alpha);
   }
 `;
 
@@ -557,6 +572,8 @@ export const FLUTED_GLASS_FRAGMENT_SHADER = /* glsl */ `
   uniform float u_neutralGlass;
   uniform vec2 u_backdropUvScale;
   uniform vec2 u_backdropUvHalfTexel;
+  uniform vec2 u_sizePx;
+  uniform float u_cornerRadiusPx;
 
   uniform vec3 u_colorAccent;
   uniform vec3 u_colorHighlight;
@@ -567,11 +584,6 @@ export const FLUTED_GLASS_FRAGMENT_SHADER = /* glsl */ `
   uniform float u_washStrength;
 
   ${SIMPLEX_NOISE_GLSL}
-
-  float sdRoundedBox(vec2 p, vec2 b, float r) {
-    vec2 q = abs(p) - b + r;
-    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
-  }
 
   // Mirror-folded UV helper scaled cleanly into the active Pass 1 sub-rect with half-texel clamping
   vec2 mirrorUv(vec2 uv) {
@@ -586,7 +598,7 @@ export const FLUTED_GLASS_FRAGMENT_SHADER = /* glsl */ `
     return clamp(scaled, lo, hi);
   }
 
-  // Sample Pass 1 continuous color canvas with subtle frosted-glass transmission along the flute axis
+  // Sample Pass 1 continuous color canvas with crisp RGB chromatic split + 4-tap frosted transmission (7 lookups total)
   vec3 sampleRefractedChannel(vec2 uvR, vec2 uvG, vec2 uvB, vec2 tangentStep) {
     vec3 c0 = vec3(
       texture2D(u_backdropTex, mirrorUv(uvR)).r,
@@ -594,31 +606,13 @@ export const FLUTED_GLASS_FRAGMENT_SHADER = /* glsl */ `
       texture2D(u_backdropTex, mirrorUv(uvB)).b
     );
 
-    vec3 c1 = vec3(
-      texture2D(u_backdropTex, mirrorUv(uvR + tangentStep)).r,
-      texture2D(u_backdropTex, mirrorUv(uvG + tangentStep)).g,
-      texture2D(u_backdropTex, mirrorUv(uvB + tangentStep)).b
-    );
+    vec3 c1 = texture2D(u_backdropTex, mirrorUv(uvG + tangentStep)).rgb;
+    vec3 c2 = texture2D(u_backdropTex, mirrorUv(uvG - tangentStep)).rgb;
+    vec3 c3 = texture2D(u_backdropTex, mirrorUv(uvG + tangentStep * 2.0)).rgb;
+    vec3 c4 = texture2D(u_backdropTex, mirrorUv(uvG - tangentStep * 2.0)).rgb;
 
-    vec3 c2 = vec3(
-      texture2D(u_backdropTex, mirrorUv(uvR - tangentStep)).r,
-      texture2D(u_backdropTex, mirrorUv(uvG - tangentStep)).g,
-      texture2D(u_backdropTex, mirrorUv(uvB - tangentStep)).b
-    );
-
-    vec3 c3 = vec3(
-      texture2D(u_backdropTex, mirrorUv(uvR + tangentStep * 2.0)).r,
-      texture2D(u_backdropTex, mirrorUv(uvG + tangentStep * 2.0)).g,
-      texture2D(u_backdropTex, mirrorUv(uvB + tangentStep * 2.0)).b
-    );
-
-    vec3 c4 = vec3(
-      texture2D(u_backdropTex, mirrorUv(uvR - tangentStep * 2.0)).r,
-      texture2D(u_backdropTex, mirrorUv(uvG - tangentStep * 2.0)).g,
-      texture2D(u_backdropTex, mirrorUv(uvB - tangentStep * 2.0)).b
-    );
-
-    return c0 * 0.36 + (c1 + c2) * 0.22 + (c3 + c4) * 0.10;
+    vec3 blur = (c1 + c2) * 0.34 + (c3 + c4) * 0.16;
+    return c0 * 0.48 + blur * 0.52;
   }
 
   // Evaluate 3D cross-sectional optical profile for a single rib axis given u_glassType (0..3)
@@ -684,9 +678,19 @@ export const FLUTED_GLASS_FRAGMENT_SHADER = /* glsl */ `
   }
 
   void main() {
+    // Subpixel antialiased rounded-corner clip when rendering directly to the shared screen canvas
+    float alpha = 1.0;
+    if (u_cornerRadiusPx > 0.5) {
+      vec2 qPx = (vUv - 0.5) * u_sizePx;
+      float cornerDist = sdRoundedBox(qPx, u_sizePx * 0.5, u_cornerRadiusPx);
+      alpha = 1.0 - smoothstep(-0.75, 0.75, cornerDist);
+      if (alpha <= 0.001) discard;
+    }
+
     // Bypass directly to raw Pass 1 continuous animated canvas when Glass Overlay is toggled OFF
     if (u_glassEnabled < 0.5) {
-      gl_FragColor = texture2D(u_backdropTex, mirrorUv(vUv));
+      vec3 rawCol = texture2D(u_backdropTex, mirrorUv(vUv)).rgb;
+      gl_FragColor = vec4(rawCol * alpha, alpha);
       return;
     }
 
@@ -955,6 +959,7 @@ export const FLUTED_GLASS_FRAGMENT_SHADER = /* glsl */ `
     // Stage 5: Anti-Banding Interleaved Gradient Noise Dithering
     // ------------------------------------------------------------------
     float dither = (interleavedGradientNoise(gl_FragCoord.xy) - 0.5) * (1.5 / 255.0);
-    gl_FragColor = vec4(clamp(litCol + dither, 0.0, 1.0), 1.0);
+    vec3 finalCol = clamp(litCol + dither, 0.0, 1.0);
+    gl_FragColor = vec4(finalCol * alpha, alpha);
   }
 `;

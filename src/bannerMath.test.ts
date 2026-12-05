@@ -53,6 +53,8 @@ import {
   PATTERNS,
   PATTERN_BY_ID,
   SHARED_GEOMETRY,
+  SHOWCASE_PRESET_IDS,
+  SHOWCASE_THEMES,
   THEMES,
   THEME_BY_ID,
   hexToSrgbTuple,
@@ -111,7 +113,17 @@ test('theme registry defines all 12 curated presets covering all wave patterns, 
     usedGlassTypes.add(theme.defaultGlassSettings.glassType);
   }
 
-  // Ensure the default showcase covers 100% of available patterns, glass patterns, and glass types
+  // Ensure the 8-item Main Showcase subset alone covers 100% of all wave patterns, glass patterns, and glass types
+  assert.equal(SHOWCASE_PRESET_IDS.length, 8);
+  assert.equal(SHOWCASE_THEMES.length, 8);
+  const showcasePatterns = new Set(SHOWCASE_THEMES.map((t) => t.defaultPattern));
+  const showcaseGlassPatterns = new Set(SHOWCASE_THEMES.map((t) => t.defaultGlassSettings.glassPattern));
+  const showcaseGlassTypes = new Set(SHOWCASE_THEMES.map((t) => t.defaultGlassSettings.glassType));
+  assert.equal(showcasePatterns.size, PATTERNS.length);
+  assert.equal(showcaseGlassPatterns.size, GLASS_PATTERNS.length);
+  assert.equal(showcaseGlassTypes.size, GLASS_TYPES.length);
+
+  // And full registry retains all 12 palettes
   assert.equal(usedPatterns.size, PATTERNS.length);
   assert.equal(usedGlassPatterns.size, GLASS_PATTERNS.length);
   assert.equal(usedGlassTypes.size, GLASS_TYPES.length);

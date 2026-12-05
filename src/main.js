@@ -10,6 +10,7 @@ import {
   GLASS_TYPE_BY_ID,
   PATTERNS,
   PATTERN_BY_ID,
+  SHOWCASE_THEMES,
   THEMES,
   THEME_BY_ID,
 } from './themes.js';
@@ -127,6 +128,7 @@ function initApp() {
 
   // Studio control tabs & cards
   const controlTabBtns = Array.from(document.querySelectorAll('[data-control-tab]'));
+  const mobileStageBtns = Array.from(document.querySelectorAll('[data-mobile-stage-btn]'));
   const colorWaveCardEl = document.getElementById('controls-color-wave');
   const glassOpticsCardEl = document.getElementById('controls-glass-optics');
 
@@ -291,6 +293,7 @@ function initApp() {
   let studioSpeed = clampSpeed(query.speed ?? initialPreset.speed);
   let studioPlaying = query.pinnedTime === null && !reducedMotionQuery.matches;
   let activeControlTab = 'all';
+  let mobileStudioStage = 'combined';
 
   let renderedColorCount = -1;
   let draggedColorIndex = -1;
@@ -364,11 +367,12 @@ function initApp() {
     return studioPlaying;
   }
 
-  function renderActiveView(timeSec, force = false) {
+  function renderActiveView(timeSec) {
     const active = getActiveBanners();
     for (const banner of active) {
-      banner.setTime(timeSec, force);
+      banner.setTime(timeSec);
     }
+    getSharedFlutedEngine().renderFrame(active);
     if (studioViewEl) {
       studioViewEl.dataset.shaderTime = timeSec.toFixed(3);
     }
@@ -462,7 +466,6 @@ function initApp() {
     card.type = 'button';
     card.className = cardClass;
     card.dataset.testid = testId;
-    card.style.background = buildGradientCss(colors);
     card.setAttribute('aria-label', `Open ${title} in Studio`);
 
     const host = document.createElement('div');
@@ -572,14 +575,13 @@ function initApp() {
               renderMode: 'combined',
               aspectAwareFlutes: true,
               speedMultiplier: design.speed ?? 1.0,
-              maxDpr: 1.0,
-              halfResBackdrop: true,
-              rootMargin: '40px 0px',
+              cornerRadiusPx: 22,
+              backdropScale: 1.0,
             });
             const patInfo = PATTERN_BY_ID[design.pattern] || PATTERNS[0];
-            banner.setPattern(patInfo.index, false);
-            banner.setPatternParams(design.patternParams, false);
-            banner.setGlassSettings(design.glassSettings, false);
+            banner.setPattern(patInfo.index);
+            banner.setPatternParams(design.patternParams);
+            banner.setGlassSettings(design.glassSettings);
             showcaseBanners.push(banner);
           } catch (err) {
             console.warn(`WebGL init failed for saved design ${design.id}:`, err);
@@ -588,17 +590,16 @@ function initApp() {
       }
     }
 
-    // 2. 12 Curated Showcase Presets (asymmetric editorial bento grid)
+    // 2. 8 Curated Showcase Presets (two mirrored 4-item editorial bento blocks)
     if (presetsBentoGridEl) {
       presetsBentoGridEl.innerHTML = '';
       if (presetsShowcaseCountEl) {
-        presetsShowcaseCountEl.textContent = String(THEMES.length);
+        presetsShowcaseCountEl.textContent = String(SHOWCASE_THEMES.length);
       }
 
-      THEMES.forEach((baseTheme, index) => {
+      for (const baseTheme of SHOWCASE_THEMES) {
         const resolved = resolvePresetConfig(baseTheme, presetOverrides[baseTheme.id]);
-        const isClosingCard = index === THEMES.length - 1;
-        const layoutClass = `bento-card bento-card--${resolved.layout}${isClosingCard ? ' bento-card--closing' : ''}`;
+        const layoutClass = `bento-card bento-card--${resolved.layout}`;
         const { card, host } = createGalleryCard({
           cardClass: layoutClass,
           testId: `banner-${resolved.id}`,
@@ -618,19 +619,18 @@ function initApp() {
             renderMode: 'combined',
             aspectAwareFlutes: true,
             speedMultiplier: resolved.speed ?? 1.0,
-            maxDpr: 1.0,
-            halfResBackdrop: true,
-            rootMargin: '40px 0px',
+            cornerRadiusPx: 22,
+            backdropScale: 1.0,
           });
           const patInfo = PATTERN_BY_ID[resolved.pattern] || PATTERNS[0];
-          banner.setPattern(patInfo.index, false);
-          banner.setPatternParams(resolved.patternParams, false);
-          banner.setGlassSettings(resolved.glassSettings, false);
+          banner.setPattern(patInfo.index);
+          banner.setPatternParams(resolved.patternParams);
+          banner.setGlassSettings(resolved.glassSettings);
           showcaseBanners.push(banner);
         } catch (err) {
           console.warn(`WebGL init failed for preset ${resolved.id}:`, err);
         }
-      });
+      }
     }
   }
 
@@ -651,28 +651,29 @@ function initApp() {
     if (studioWaveBanner && studioGlassBanner && studioCombinedBanner) return;
     disposeStudioBanners();
 
+    const studioRadius = window.innerWidth <= 640 ? 16 : 20;
     if (waveHostEl) {
       studioWaveBanner = new FlutedBanner(waveHostEl, studioPalette, {
         renderMode: 'wave_only',
         aspectAwareFlutes: true,
-        maxDpr: 1.5,
-        halfResBackdrop: false,
+        cornerRadiusPx: studioRadius,
+        backdropScale: 1.0,
       });
     }
     if (glassHostEl) {
       studioGlassBanner = new FlutedBanner(glassHostEl, studioPalette, {
         renderMode: 'glass_only',
         aspectAwareFlutes: true,
-        maxDpr: 1.5,
-        halfResBackdrop: false,
+        cornerRadiusPx: studioRadius,
+        backdropScale: 1.0,
       });
     }
     if (combinedHostEl) {
       studioCombinedBanner = new FlutedBanner(combinedHostEl, studioPalette, {
         renderMode: 'combined',
         aspectAwareFlutes: true,
-        maxDpr: 1.5,
-        halfResBackdrop: false,
+        cornerRadiusPx: studioRadius,
+        backdropScale: 1.0,
       });
     }
   }
@@ -699,14 +700,21 @@ function initApp() {
     const pHh = (boxH * 0.5) / frameH;
     const pRadius = 16 / frameH;
 
-    studioCombinedBanner.setCardLensRect(pCx, pCy, pHw, pHh, pRadius, forceRender);
+    studioCombinedBanner.setCardLensRect(pCx, pCy, pHw, pHh, pRadius);
+    if (forceRender) {
+      renderActiveView(simTime);
+    }
   }
 
   let cardLensResizeObserver = null;
   if (studioCombinedFrame && typeof ResizeObserver !== 'undefined') {
     cardLensResizeObserver = new ResizeObserver(() => {
       if (currentView === 'studio') {
-        syncPreviewCardLensRect(showPreviewCards);
+        const radius = window.innerWidth <= 640 ? 16 : 20;
+        if (studioWaveBanner) studioWaveBanner.cornerRadiusPx = radius;
+        if (studioGlassBanner) studioGlassBanner.cornerRadiusPx = radius;
+        if (studioCombinedBanner) studioCombinedBanner.cornerRadiusPx = radius;
+        syncPreviewCardLensRect(true);
       }
     });
     cardLensResizeObserver.observe(studioCombinedFrame);
@@ -717,31 +725,32 @@ function initApp() {
     const activeParams = patternParamsByPattern[studioPatternId];
 
     if (studioWaveBanner) {
-      studioWaveBanner.setPalette(studioPalette, false);
-      studioWaveBanner.setPattern(patternInfo.index, false);
-      studioWaveBanner.setPatternParams(activeParams, false);
-      studioWaveBanner.setGlassSettings(glassSettings, false);
-      if (force) studioWaveBanner.render(true);
+      studioWaveBanner.setPalette(studioPalette);
+      studioWaveBanner.setPattern(patternInfo.index);
+      studioWaveBanner.setPatternParams(activeParams);
+      studioWaveBanner.setGlassSettings(glassSettings);
     }
 
     if (studioGlassBanner) {
-      studioGlassBanner.setPalette(studioPalette, false);
-      studioGlassBanner.setGlassSettings(glassSettings, false);
-      studioGlassBanner.setCardLens(false, false);
-      if (force) studioGlassBanner.render(true);
+      studioGlassBanner.setPalette(studioPalette);
+      studioGlassBanner.setGlassSettings(glassSettings);
+      studioGlassBanner.setCardLens(false);
     }
 
     if (studioCombinedBanner) {
-      studioCombinedBanner.setPalette(studioPalette, false);
-      studioCombinedBanner.setPattern(patternInfo.index, false);
-      studioCombinedBanner.setPatternParams(activeParams, false);
-      studioCombinedBanner.setGlassSettings(glassSettings, false);
-      studioCombinedBanner.setGlassEnabled(glassEnabled, false);
-      studioCombinedBanner.setCardLens(showPreviewCards, false);
+      studioCombinedBanner.setPalette(studioPalette);
+      studioCombinedBanner.setPattern(patternInfo.index);
+      studioCombinedBanner.setPatternParams(activeParams);
+      studioCombinedBanner.setGlassSettings(glassSettings);
+      studioCombinedBanner.setGlassEnabled(glassEnabled);
+      studioCombinedBanner.setCardLens(showPreviewCards);
       if (showPreviewCards) {
         syncPreviewCardLensRect(false);
       }
-      if (force) studioCombinedBanner.render(true);
+    }
+
+    if (force && currentView === 'studio') {
+      renderActiveView(simTime);
     }
   }
 
@@ -1229,11 +1238,7 @@ function initApp() {
       toggleCardBtn.setAttribute('aria-pressed', String(showPreviewCards));
     }
 
-    // Output stage badges & fallback gradients
-    const gradCss = buildGradientCss(studioPalette.colors);
-    if (studioWaveFrame) studioWaveFrame.style.background = gradCss;
-    if (studioCombinedFrame) studioCombinedFrame.style.background = gradCss;
-
+    // Output stage badges (frames stay transparent so GPU-direct canvas shines through)
     if (stageWaveBadge) {
       stageWaveBadge.textContent = `${patternInfo.name} · ${studioPalette.colors.length} colors · White ${formatMultiplierLabel(glassSettings.waveWhite)}`;
     }
@@ -1480,6 +1485,7 @@ function initApp() {
     currentView = route.view;
 
     const isStudio = currentView === 'studio';
+    document.body.classList.toggle('is-studio-view', isStudio);
     if (showcaseViewEl) showcaseViewEl.hidden = isStudio;
     if (studioViewEl) studioViewEl.hidden = !isStudio;
     if (topbarShowcaseActions) topbarShowcaseActions.hidden = isStudio;
@@ -1505,25 +1511,20 @@ function initApp() {
         resetStudioToFreshNewMode();
       }
 
-      // Ensure freshly visible studio canvases measure their true box sizes immediately
       requestAnimationFrame(() => {
-        studioWaveBanner?.resize();
-        studioGlassBanner?.resize();
-        studioCombinedBanner?.resize();
         syncPreviewCardLensRect(false);
-        renderActiveView(simTime, true);
+        renderActiveView(simTime);
       });
     } else {
       disposeStudioBanners();
       mountShowcaseView();
       requestAnimationFrame(() => {
-        for (const b of showcaseBanners) b.resize();
-        renderActiveView(simTime, true);
+        renderActiveView(simTime);
       });
     }
 
     window.scrollTo({ top: 0, behavior: 'instant' });
-    renderActiveView(simTime, true);
+    renderActiveView(simTime);
     if (isLoopActive()) {
       startLoop();
     } else {
@@ -1536,6 +1537,46 @@ function initApp() {
   // =========================================================================
 
   window.addEventListener('hashchange', syncRoute);
+
+  // Keep GPU-direct scissor viewports frame-locked to DOM positions during scroll & resize
+  const handleViewportChange = () => {
+    if (currentView === 'studio') {
+      const radius = window.innerWidth <= 640 ? 16 : 20;
+      if (studioWaveBanner) studioWaveBanner.cornerRadiusPx = radius;
+      if (studioGlassBanner) studioGlassBanner.cornerRadiusPx = radius;
+      if (studioCombinedBanner) studioCombinedBanner.cornerRadiusPx = radius;
+      if (showPreviewCards) syncPreviewCardLensRect(false);
+    }
+    renderActiveView(simTime);
+  };
+  window.addEventListener('scroll', handleViewportChange, { passive: true });
+  window.addEventListener('resize', handleViewportChange, { passive: true });
+  window.visualViewport?.addEventListener('resize', handleViewportChange, { passive: true });
+
+  // Vertical / Mobile Studio single-banner switcher (Color Wave | Glass Optics | Combined)
+  function setMobileStudioStage(stage) {
+    if (stage !== 'wave' && stage !== 'glass' && stage !== 'combined') return;
+    mobileStudioStage = stage;
+    if (studioViewEl) {
+      studioViewEl.dataset.mobileStage = stage;
+    }
+    for (const btn of mobileStageBtns) {
+      btn.setAttribute('aria-pressed', String(btn.getAttribute('data-mobile-stage-btn') === stage));
+    }
+    requestAnimationFrame(() => {
+      if (stage === 'combined' && showPreviewCards) {
+        syncPreviewCardLensRect(false);
+      }
+      renderActiveView(simTime);
+    });
+  }
+
+  for (const btn of mobileStageBtns) {
+    btn.addEventListener('click', () => {
+      const stage = btn.getAttribute('data-mobile-stage-btn');
+      if (stage) setMobileStudioStage(stage);
+    });
+  }
 
   for (const btn of controlTabBtns) {
     btn.addEventListener('click', () => {
