@@ -182,7 +182,50 @@ export interface SavedDesign {
   pattern: PatternId;
   patternParams: PatternParamTuple;
   glassSettings: GlassSettings;
+  speed: number;
   thumbnailDataUrl: string | null;
+}
+
+export interface PresetOverride {
+  presetId: string;
+  name?: string;
+  updatedAt: number;
+  colors: string[];
+  highlight: string;
+  pattern: PatternId;
+  patternParams: PatternParamTuple;
+  glassSettings: GlassSettings;
+  speed: number;
+}
+
+export interface ResolvedPresetConfig {
+  id: string;
+  name: string;
+  subtitle: string;
+  layout: string;
+  colors: string[];
+  colorLeft: string;
+  colorMid: string;
+  colorAccent: string;
+  colorHighlight: string;
+  rightReturnColor: string;
+  creviceTint: string;
+  washCenter: number;
+  washWidth: number;
+  washStrength: number;
+  topAccentStrength: number;
+  phaseOffset: number;
+  pattern: PatternId;
+  patternParams: PatternParamTuple;
+  glassSettings: GlassSettings;
+  speed: number;
+  isModified: boolean;
+}
+
+export interface ParsedRoute {
+  view: 'showcase' | 'studio';
+  editPresetId: string | null;
+  editDesignId: string | null;
 }
 
 export interface ShowcaseQuery {
@@ -199,6 +242,8 @@ export interface ShowcaseQuery {
 
 export const MIN_SPEED = 0.25;
 export const MAX_SPEED = 2.0;
+/** Calm, clearly visible ambient motion rate used on the Main Showcase page */
+export const SHOWCASE_DRIFT_RATE = 0.42;
 
 export const MIN_REFRACTION = 0.0;
 export const MAX_REFRACTION = 4.0;
@@ -714,6 +759,7 @@ export function createSavedDesign(input: {
   pattern: PatternId;
   patternParams: PatternParamTuple;
   glassSettings: Partial<GlassSettings>;
+  speed?: number;
   thumbnailDataUrl?: string | null;
 }): SavedDesign {
   const palette = deriveMultiColorPalette(input.colors, input.highlight);
@@ -736,6 +782,7 @@ export function createSavedDesign(input: {
     pattern,
     patternParams: clampPatternParams(pattern, input.patternParams),
     glassSettings: clampGlassSettings(input.glassSettings),
+    speed: clampSpeed(input.speed ?? 1.0),
     thumbnailDataUrl: thumb,
   };
 }
@@ -763,8 +810,207 @@ export function sanitizeSavedDesign(raw: unknown): SavedDesign | null {
       obj.glassSettings && typeof obj.glassSettings === 'object'
         ? (obj.glassSettings as Partial<GlassSettings>)
         : {},
+    speed: typeof obj.speed === 'number' ? obj.speed : 1.0,
     thumbnailDataUrl: typeof obj.thumbnailDataUrl === 'string' ? obj.thumbnailDataUrl : null,
   });
+}
+
+/**
+ * Create a sanitized PresetOverride for modifying a built-in showcase preset.
+ */
+export function createPresetOverride(input: {
+  presetId: string;
+  name?: string;
+  updatedAt?: number;
+  colors: readonly string[];
+  highlight: string;
+  pattern: PatternId;
+  patternParams: PatternParamTuple;
+  glassSettings: Partial<GlassSettings>;
+  speed?: number;
+}): PresetOverride {
+  const palette = deriveMultiColorPalette(input.colors, input.highlight);
+  const pattern = normalizePatternId(input.pattern, DEFAULT_PATTERN_ID) || DEFAULT_PATTERN_ID;
+  const cleanName = typeof input.name === 'string' ? input.name.trim().slice(0, 48) : '';
+
+  return {
+    presetId: String(input.presetId || '').trim(),
+    ...(cleanName ? { name: cleanName } : {}),
+    updatedAt: Number.isFinite(input.updatedAt) ? Number(input.updatedAt) : Date.now(),
+    colors: palette.colors,
+    highlight: palette.colorHighlight,
+    pattern,
+    patternParams: clampPatternParams(pattern, input.patternParams),
+    glassSettings: clampGlassSettings(input.glassSettings),
+    speed: clampSpeed(input.speed ?? 1.0),
+  };
+}
+
+/**
+ * Safely parse and sanitize an unknown persisted PresetOverride object.
+ */
+export function sanitizePresetOverride(raw: unknown, fallbackPresetId = ''): PresetOverride | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const presetId = typeof obj.presetId === 'string' && obj.presetId.trim() ? obj.presetId.trim() : fallbackPresetId;
+  if (!presetId) return null;
+  if (!Array.isArray(obj.colors) || obj.colors.length < MIN_PALETTE_COLORS) return null;
+
+  const pattern = normalizePatternId(String(obj.pattern || ''), DEFAULT_PATTERN_ID) || DEFAULT_PATTERN_ID;
+  return createPresetOverride({
+    presetId,
+    name: typeof obj.name === 'string' ? obj.name : undefined,
+    updatedAt: typeof obj.updatedAt === 'number' ? obj.updatedAt : Date.now(),
+    colors: obj.colors.map((c) => String(c)),
+    highlight: typeof obj.highlight === 'string' ? obj.highlight : '#FAFEFF',
+    pattern,
+    patternParams: Array.isArray(obj.patternParams)
+      ? (obj.patternParams.map(Number) as PatternParamTuple)
+      : getDefaultPatternParams(pattern),
+    glassSettings:
+      obj.glassSettings && typeof obj.glassSettings === 'object'
+        ? (obj.glassSettings as Partial<GlassSettings>)
+        : {},
+    speed: typeof obj.speed === 'number' ? obj.speed : 1.0,
+  });
+}
+
+/**
+ * Sanitize a persisted Record<presetId, PresetOverride> map from localStorage.
+ */
+export function sanitizePresetOverridesMap(raw: unknown): Record<string, PresetOverride> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: Record<string, PresetOverride> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const clean = sanitizePresetOverride(value, key);
+    if (clean) {
+      result[clean.presetId] = clean;
+    }
+  }
+  return result;
+}
+
+/**
+ * Merge a base theme definition with an optional user PresetOverride into a complete renderable config.
+ */
+export function resolvePresetConfig(
+  baseTheme: {
+    id: string;
+    name: string;
+    subtitle?: string;
+    layout?: string;
+    colorLeft: string;
+    colorMid: string;
+    colorAccent: string;
+    colorHighlight: string;
+    rightReturnColor: string;
+    creviceTint: string;
+    washCenter?: number;
+    washWidth?: number;
+    washStrength?: number;
+    topAccentStrength?: number;
+    phaseOffset?: number;
+    defaultPattern?: string;
+    defaultPatternParams?: readonly number[];
+    defaultGlassSettings?: Partial<Record<keyof GlassSettings, unknown>>;
+  },
+  override?: PresetOverride | null,
+): ResolvedPresetConfig {
+  const defaultPattern = normalizePatternId(baseTheme.defaultPattern, DEFAULT_PATTERN_ID) || DEFAULT_PATTERN_ID;
+  const defaultParams = clampPatternParams(
+    defaultPattern,
+    baseTheme.defaultPatternParams || getDefaultPatternParams(defaultPattern),
+  );
+  const defaultGlass = clampGlassSettings(
+    (baseTheme.defaultGlassSettings as Partial<GlassSettings> | undefined) || DEFAULT_GLASS_SETTINGS,
+  );
+
+  if (!override) {
+    return {
+      id: baseTheme.id,
+      name: baseTheme.name,
+      subtitle: baseTheme.subtitle || '',
+      layout: baseTheme.layout || 'wide',
+      colors: [baseTheme.colorLeft, baseTheme.colorMid, baseTheme.colorAccent],
+      colorLeft: baseTheme.colorLeft,
+      colorMid: baseTheme.colorMid,
+      colorAccent: baseTheme.colorAccent,
+      colorHighlight: baseTheme.colorHighlight,
+      rightReturnColor: baseTheme.rightReturnColor,
+      creviceTint: baseTheme.creviceTint,
+      washCenter: baseTheme.washCenter ?? 0.6,
+      washWidth: baseTheme.washWidth ?? 0.12,
+      washStrength: baseTheme.washStrength ?? 0.64,
+      topAccentStrength: baseTheme.topAccentStrength ?? 0.34,
+      phaseOffset: baseTheme.phaseOffset ?? 0,
+      pattern: defaultPattern,
+      patternParams: defaultParams,
+      glassSettings: defaultGlass,
+      speed: 1.0,
+      isModified: false,
+    };
+  }
+
+  const derived = deriveMultiColorPalette(override.colors, override.highlight);
+  return {
+    id: baseTheme.id,
+    name: override.name || baseTheme.name,
+    subtitle: baseTheme.subtitle || '',
+    layout: baseTheme.layout || 'wide',
+    colors: derived.colors,
+    colorLeft: derived.colorLeft,
+    colorMid: derived.colorMid,
+    colorAccent: derived.colorAccent,
+    colorHighlight: derived.colorHighlight,
+    rightReturnColor: derived.rightReturnColor,
+    creviceTint: derived.creviceTint,
+    washCenter: baseTheme.washCenter ?? 0.6,
+    washWidth: baseTheme.washWidth ?? 0.12,
+    washStrength: baseTheme.washStrength ?? 0.64,
+    topAccentStrength: baseTheme.topAccentStrength ?? 0.34,
+    phaseOffset: baseTheme.phaseOffset ?? 0,
+    pattern: override.pattern,
+    patternParams: clampPatternParams(override.pattern, override.patternParams),
+    glassSettings: clampGlassSettings(override.glassSettings),
+    speed: clampSpeed(override.speed ?? 1.0),
+    isModified: true,
+  };
+}
+
+/**
+ * Parse a URL hash route for the two-page Showcase / Studio navigation.
+ * Supports `#/`, `#/studio`, `#/studio?editPreset=<id>`, `#/studio?editDesign=<id>`.
+ */
+export function parseRouteHash(hash: string): ParsedRoute {
+  const clean = String(hash || '').replace(/^#/, '');
+  const [rawPath, rawQuery = ''] = clean.split('?');
+  const normalizedPath = rawPath.replace(/^\/+|\/+$/g, '').toLowerCase();
+  if (normalizedPath === 'studio') {
+    const params = new URLSearchParams(rawQuery);
+    const editPresetId = params.get('editPreset')?.trim() || null;
+    const editDesignId = params.get('editDesign')?.trim() || null;
+    return {
+      view: 'studio',
+      editPresetId,
+      editDesignId,
+    };
+  }
+  return {
+    view: 'showcase',
+    editPresetId: null,
+    editDesignId: null,
+  };
+}
+
+/**
+ * Compute a gently bounded effective aspect ratio for flute density calculations
+ * so tall portrait and square cards retain crisp architectural rib proportions.
+ */
+export function computeEffectiveAspect(width: number, height: number): number {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return 3.55;
+  }
+  return Math.max(1.25, Math.min(4.2, width / height));
 }
 
 /**

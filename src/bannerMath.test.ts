@@ -10,11 +10,14 @@ import {
   MIN_PALETTE_COLORS,
   PATTERN_CONTROL_SPECS,
   PATTERN_IDS,
+  SHOWCASE_DRIFT_RATE,
   clampGlassSettings,
   clampPatternParams,
   clampRefraction,
   clampSpeed,
+  computeEffectiveAspect,
   createInitialPatternParamsMap,
+  createPresetOverride,
   createSavedDesign,
   degreesToRadians,
   deriveCustomPalette,
@@ -31,9 +34,13 @@ import {
   normalizeGlassTypeId,
   normalizePatternId,
   parseHexColorInput,
+  parseRouteHash,
   parseShowcaseQuery,
   radiansToDegrees,
   reorderPaletteColors,
+  resolvePresetConfig,
+  sanitizePresetOverride,
+  sanitizePresetOverridesMap,
   sanitizeSavedDesign,
   serializePatternParams,
   suggestNextPaletteColor,
@@ -51,7 +58,7 @@ import {
   hexToSrgbTuple,
 } from './themes.js';
 
-test('theme registry defines all 8 required themes with valid hex stops and compact wash bounds', () => {
+test('theme registry defines all 12 curated presets covering all wave patterns, glass patterns, and glass types', () => {
   const expectedIds = [
     'cyber_violet',
     'rose_pearl',
@@ -61,15 +68,25 @@ test('theme registry defines all 8 required themes with valid hex stops and comp
     'cobalt_glacier',
     'matcha_lime',
     'lagoon_iris',
+    'amber_velvet',
+    'arctic_prism',
+    'nocturne_lilac',
+    'coral_mirage',
   ];
   assert.deepEqual(
     THEMES.map((t) => t.id),
     expectedIds,
   );
 
+  const usedPatterns = new Set<string>();
+  const usedGlassPatterns = new Set<string>();
+  const usedGlassTypes = new Set<string>();
+  const validLayouts = new Set(['wide', 'tall', 'square', 'half']);
+
   for (const id of expectedIds) {
     const theme = THEME_BY_ID[id];
     assert.ok(theme, `Missing theme ${id}`);
+    assert.ok(validLayouts.has(theme.layout), `${id}.layout invalid: ${theme.layout}`);
     for (const key of [
       'colorLeft',
       'colorMid',
@@ -86,7 +103,18 @@ test('theme registry defines all 8 required themes with valid hex stops and comp
     }
     assert.ok(theme.washWidth >= 0.08 && theme.washWidth <= 0.16, `${id}.washWidth out of compact range`);
     assert.ok(theme.washStrength > 0.5 && theme.washStrength <= 0.8, `${id}.washStrength out of balanced range`);
+    assert.ok(PATTERN_BY_ID[theme.defaultPattern], `${id}.defaultPattern invalid`);
+    assert.ok(GLASS_PATTERN_BY_ID[theme.defaultGlassSettings.glassPattern], `${id}.glassPattern invalid`);
+    assert.ok(GLASS_TYPE_BY_ID[theme.defaultGlassSettings.glassType], `${id}.glassType invalid`);
+    usedPatterns.add(theme.defaultPattern);
+    usedGlassPatterns.add(theme.defaultGlassSettings.glassPattern);
+    usedGlassTypes.add(theme.defaultGlassSettings.glassType);
   }
+
+  // Ensure the default showcase covers 100% of available patterns, glass patterns, and glass types
+  assert.equal(usedPatterns.size, PATTERNS.length);
+  assert.equal(usedGlassPatterns.size, GLASS_PATTERNS.length);
+  assert.equal(usedGlassTypes.size, GLASS_TYPES.length);
 });
 
 test('hexToSrgbTuple converts sRGB hex strings accurately and rejects invalid input', () => {
@@ -119,7 +147,11 @@ test('shared fluted geometry targets ~27° slant and 11–13 flutes at 3.55:1 as
   assert.ok(Math.abs(roundTripCount - 12) < 1e-6);
 });
 
-test('clampSpeed and formatSpeedLabel enforce [0.25, 2.00] bounds', () => {
+test('clampSpeed, SHOWCASE_DRIFT_RATE, and formatSpeedLabel enforce safe motion bounds', () => {
+  assert.ok(
+    SHOWCASE_DRIFT_RATE >= 0.3 && SHOWCASE_DRIFT_RATE <= 0.55,
+    `Expected calm visible showcase drift rate in [0.3, 0.55], got ${SHOWCASE_DRIFT_RATE}`,
+  );
   assert.equal(clampSpeed(0.05), 0.25);
   assert.equal(clampSpeed(1.5), 1.5);
   assert.equal(clampSpeed(4.5), 2.0);
@@ -378,6 +410,57 @@ test('reorderPaletteColors and SavedDesign helpers maintain clean immutable stat
   assert.ok(restored);
   assert.equal(restored.name, 'S-Curve Neon');
   assert.equal(restored.pattern, 'spiral_vortex');
+  assert.equal(restored.speed, 1.0);
   assert.equal(sanitizeSavedDesign(null), null);
   assert.equal(sanitizeSavedDesign({ colors: ['#fff'] }), null);
+});
+
+test('preset overrides, hash routing, and effective aspect ratio helpers work deterministically', () => {
+  const base = THEME_BY_ID.cyber_violet;
+  const resolvedDefault = resolvePresetConfig(base, null);
+  assert.equal(resolvedDefault.isModified, false);
+  assert.equal(resolvedDefault.pattern, 'silk_waves');
+  assert.equal(resolvedDefault.glassSettings.glassType, 'reeded_convex');
+
+  const override = createPresetOverride({
+    presetId: 'cyber_violet',
+    name: 'Violet Prism',
+    colors: ['#5533FF', '#33DDFF'],
+    highlight: '#FFFFFF',
+    pattern: 'liquid_marble',
+    patternParams: [1.2, 1.3, 1.1, 0.9],
+    glassSettings: { glassPattern: 'chevron', glassType: 'faceted_prism', refraction: 2.3 },
+    speed: 1.4,
+  });
+
+  const map = sanitizePresetOverridesMap({ cyber_violet: override, invalid: { foo: 1 } });
+  assert.ok(map.cyber_violet);
+  assert.equal(map.invalid, undefined);
+  assert.equal(sanitizePresetOverride(null), null);
+
+  const resolvedMod = resolvePresetConfig(base, map.cyber_violet);
+  assert.equal(resolvedMod.isModified, true);
+  assert.equal(resolvedMod.name, 'Violet Prism');
+  assert.equal(resolvedMod.pattern, 'liquid_marble');
+  assert.equal(resolvedMod.glassSettings.glassPattern, 'chevron');
+  assert.equal(resolvedMod.glassSettings.glassType, 'faceted_prism');
+  assert.equal(resolvedMod.speed, 1.4);
+
+  assert.deepEqual(parseRouteHash(''), { view: 'showcase', editPresetId: null, editDesignId: null });
+  assert.deepEqual(parseRouteHash('#/'), { view: 'showcase', editPresetId: null, editDesignId: null });
+  assert.deepEqual(parseRouteHash('#/studio'), { view: 'studio', editPresetId: null, editDesignId: null });
+  assert.deepEqual(parseRouteHash('#/studio?editPreset=solar_peach'), {
+    view: 'studio',
+    editPresetId: 'solar_peach',
+    editDesignId: null,
+  });
+  assert.deepEqual(parseRouteHash('#/studio?editDesign=design_123'), {
+    view: 'studio',
+    editPresetId: null,
+    editDesignId: 'design_123',
+  });
+
+  assert.equal(computeEffectiveAspect(300, 500), 1.25);
+  assert.equal(computeEffectiveAspect(1000, 500), 2);
+  assert.equal(computeEffectiveAspect(2000, 200), 4.2);
 });

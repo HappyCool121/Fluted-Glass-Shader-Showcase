@@ -1,5 +1,10 @@
 import './styles.css';
-import { FlutedBanner, detectSoftwareWebGL } from './FlutedBanner.js';
+import {
+  FlutedBanner,
+  detectSoftwareWebGL,
+  disposeSharedFlutedEngine,
+  getSharedFlutedEngine,
+} from './FlutedBanner.js';
 import {
   GLASS_PATTERN_BY_ID,
   GLASS_TYPE_BY_ID,
@@ -15,11 +20,12 @@ import {
   MAX_PALETTE_COLORS,
   MIN_PALETTE_COLORS,
   PATTERN_CONTROL_SPECS,
+  SHOWCASE_DRIFT_RATE,
   clampGlassSettings,
   clampPatternParams,
-  clampRefraction,
   clampSpeed,
   createInitialPatternParamsMap,
+  createPresetOverride,
   createSavedDesign,
   deriveMultiColorPalette,
   formatAngleLabel,
@@ -32,32 +38,115 @@ import {
   getDefaultPatternParams,
   normalizePatternId,
   parseHexColorInput,
+  parseRouteHash,
   parseShowcaseQuery,
   reorderPaletteColors,
+  resolvePresetConfig,
+  sanitizePresetOverridesMap,
   sanitizeSavedDesign,
   serializePatternParams,
   suggestNextPaletteColor,
 } from './bannerMath.ts';
 
 const SAVED_DESIGNS_STORAGE_KEY = 'fluted_glass_saved_designs_v1';
+const PRESET_OVERRIDES_STORAGE_KEY = 'fluted_glass_preset_overrides_v1';
 
-function initShowcase() {
-  const showcaseEl = document.getElementById('showcase');
+function buildGradientCss(colors) {
+  const stops = colors
+    .map((c, idx) => {
+      const pct = colors.length <= 1 ? 0 : Math.round((idx / (colors.length - 1)) * 100);
+      return `${c} ${pct}%`;
+    })
+    .join(', ');
+  return `linear-gradient(120deg, ${stops})`;
+}
+
+function loadSavedDesignsFromStorage() {
+  try {
+    const raw = window.localStorage?.getItem(SAVED_DESIGNS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map(sanitizeSavedDesign).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+function persistSavedDesigns(list) {
+  try {
+    // Store lightweight live recipes (no heavy base64 JPEGs needed since Showcase renders live WebGL)
+    const compact = list.map((item) => ({ ...item, thumbnailDataUrl: null }));
+    window.localStorage?.setItem(SAVED_DESIGNS_STORAGE_KEY, JSON.stringify(compact));
+  } catch {
+    // Storage unavailable
+  }
+}
+
+function loadPresetOverridesFromStorage() {
+  try {
+    const raw = window.localStorage?.getItem(PRESET_OVERRIDES_STORAGE_KEY);
+    if (!raw) return {};
+    return sanitizePresetOverridesMap(JSON.parse(raw));
+  } catch {
+    return {};
+  }
+}
+
+function persistPresetOverrides(overrides) {
+  try {
+    window.localStorage?.setItem(PRESET_OVERRIDES_STORAGE_KEY, JSON.stringify(overrides));
+  } catch {
+    // Storage unavailable
+  }
+}
+
+function initApp() {
+  // Topbar & view roots
+  const brandMetaEl = document.getElementById('brand-meta');
+  const studioContextSep = document.getElementById('studio-context-sep');
+  const studioContextText = document.getElementById('studio-context-text');
+  const topbarShowcaseActions = document.getElementById('topbar-showcase-actions');
+  const topbarStudioActions = document.getElementById('topbar-studio-actions');
+  const showcaseViewEl = document.getElementById('showcase-view');
+  const studioViewEl = document.getElementById('studio-view');
+
+  // Showcase DOM refs
+  const savedShowcaseSectionEl = document.getElementById('saved-showcase-section');
+  const savedShowcaseCountEl = document.getElementById('saved-showcase-count');
+  const savedShowcaseGridEl = document.getElementById('saved-showcase-grid');
+  const presetsBentoGridEl = document.getElementById('presets-bento-grid');
+  const presetsShowcaseCountEl = document.getElementById('presets-showcase-count');
+
+  // Studio header save/edit controls
+  const studioSaveNameInput = document.getElementById('studio-save-name');
+  const studioUpdateBtn = document.getElementById('studio-update-btn');
+  const studioSaveNewBtn = document.getElementById('studio-save-new-btn');
+  const studioRestorePresetBtn = document.getElementById('studio-restore-preset-btn');
+  const studioDeleteDesignBtn = document.getElementById('studio-delete-design-btn');
+
+  // Studio control tabs & cards
+  const controlTabBtns = Array.from(document.querySelectorAll('[data-control-tab]'));
+  const colorWaveCardEl = document.getElementById('controls-color-wave');
+  const glassOpticsCardEl = document.getElementById('controls-glass-optics');
+
+  // Color Wave controls
+  const studioPresetPillsEl = document.getElementById('studio-preset-pills');
+  const studioPaletteStatusEl = document.getElementById('studio-palette-status');
+  const studioColorsListEl = document.getElementById('studio-colors-list');
+  const studioRandomizeBtn = document.getElementById('studio-randomize');
+  const studioCopyPaletteBtn = document.getElementById('studio-copy-palette');
+  const studioResetWaveBtn = document.getElementById('studio-reset-wave');
+  const studioResetPatternBtn = document.getElementById('studio-reset-pattern');
+  const patternPillBtns = Array.from(document.querySelectorAll('[data-studio-pattern]'));
   const togglePlayBtn = document.getElementById('toggle-play');
   const togglePlayLabel = document.getElementById('toggle-play-label');
   const iconPause = document.getElementById('icon-pause');
   const iconPlay = document.getElementById('icon-play');
   const speedSlider = document.getElementById('speed-slider');
   const speedValue = document.getElementById('speed-value');
-  const refractionControl = document.getElementById('refraction-control');
-  const refractionSlider = document.getElementById('refraction-slider');
-  const refractionValue = document.getElementById('refraction-value');
-  const toggleGlassBtn = document.getElementById('toggle-glass');
-  const toggleControlsBtn = document.getElementById('toggle-controls');
-  const glassDrawer = document.getElementById('glass-drawer');
-  const toggleCardBtn = document.getElementById('toggle-card');
-  const resetGlassBtn = document.getElementById('reset-glass');
-  const copyGlassBtn = document.getElementById('copy-glass');
+
+  // Glass Optics controls
   const glassPatternBtns = Array.from(document.querySelectorAll('[data-glass-pattern]'));
   const glassTypeBtns = Array.from(document.querySelectorAll('[data-glass-type]'));
   const patternShapeControl = document.getElementById('pattern-shape-control');
@@ -66,28 +155,32 @@ function initShowcase() {
   const patternShapeValue = document.getElementById('pattern-shape-value');
   const curvatureControl = document.getElementById('curvature-control');
   const curvatureLabel = document.getElementById('curvature-label');
+  const refractionControl = document.getElementById('refraction-control');
+  const refractionSlider = document.getElementById('refraction-slider');
+  const refractionValue = document.getElementById('refraction-value');
+  const toggleGlassBtn = document.getElementById('toggle-glass');
+  const toggleCardBtn = document.getElementById('toggle-card');
+  const resetGlassBtn = document.getElementById('reset-glass');
+  const copyGlassBtn = document.getElementById('copy-glass');
 
-  // Studio UI refs
-  const studioSectionEl = document.getElementById('studio-section');
-  const studioBannerFrame = document.getElementById('studio-banner-frame');
-  const studioStatusBadge = document.getElementById('studio-status-badge');
+  // Studio 3-stage output refs
+  const waveHostEl = document.querySelector('[data-studio-host="wave"]');
+  const glassHostEl = document.querySelector('[data-studio-host="glass"]');
+  const combinedHostEl = document.querySelector('[data-studio-host="combined"]');
+  const studioWaveFrame = document.getElementById('studio-wave-frame');
+  const studioCombinedFrame = document.getElementById('studio-combined-frame');
+  const studioPreviewCardEl = studioCombinedFrame?.querySelector('.ui-card') || null;
+  const stageWaveBadge = document.getElementById('stage-wave-badge');
+  const stageGlassBadge = document.getElementById('stage-glass-badge');
+  const stageCombinedBadge = document.getElementById('stage-combined-badge');
   const studioCardPattern = document.getElementById('studio-card-pattern');
   const studioCardPreset = document.getElementById('studio-card-preset');
-  const studioSaveNameInput = document.getElementById('studio-save-name');
-  const studioSaveBtn = document.getElementById('studio-save-btn');
-  const studioRandomizeBtn = document.getElementById('studio-randomize');
-  const studioResetPatternBtn = document.getElementById('studio-reset-pattern');
-  const studioResetPresetBtn = document.getElementById('studio-reset-preset');
-  const studioCopyPaletteBtn = document.getElementById('studio-copy-palette');
-  const studioApplyAllInput = document.getElementById('studio-apply-all');
-  const studioColorsListEl = document.getElementById('studio-colors-list');
-  const savedDesignsSectionEl = document.getElementById('saved-designs-section');
-  const savedDesignsCountEl = document.getElementById('saved-designs-count');
-  const savedDesignsGridEl = document.getElementById('saved-designs-grid');
-  const savedDesignsClearBtn = document.getElementById('saved-designs-clear');
-  const presetPillBtns = Array.from(document.querySelectorAll('[data-studio-preset]'));
-  const patternPillBtns = Array.from(document.querySelectorAll('[data-studio-pattern]'));
-  const loadPresetBtns = Array.from(document.querySelectorAll('[data-load-preset]'));
+  const studioCardGlass = document.getElementById('studio-card-glass');
+
+  // Toast refs
+  const toastEl = document.getElementById('studio-toast');
+  const toastMsgEl = document.getElementById('studio-toast-message');
+  const toastLinkEl = document.getElementById('studio-toast-link');
 
   const patternParamControls = [0, 1, 2, 3].map((idx) => ({
     label: document.getElementById(`pattern-param-${idx}-label`),
@@ -95,46 +188,46 @@ function initShowcase() {
     input: document.getElementById(`pattern-param-${idx}`),
   }));
 
-  const drawerSliders = {
+  const slidersMap = {
+    waveWhite: {
+      input: document.getElementById('wave-white-slider'),
+      output: document.getElementById('wave-white-value'),
+      format: formatMultiplierLabel,
+      glassOnly: false,
+    },
     ribCurve: {
       input: document.getElementById('rib-curve-slider'),
       output: document.getElementById('rib-curve-value'),
       format: formatMultiplierLabel,
-      glassOnly: true,
+      glassOnly: false,
     },
     divisionStrength: {
       input: document.getElementById('divisions-slider'),
       output: document.getElementById('divisions-value'),
       format: formatMultiplierLabel,
-      glassOnly: true,
+      glassOnly: false,
     },
     fluteCount: {
       input: document.getElementById('flutes-slider'),
       output: document.getElementById('flutes-value'),
       format: formatFluteCountLabel,
-      glassOnly: true,
+      glassOnly: false,
     },
     angleDeg: {
       input: document.getElementById('angle-slider'),
       output: document.getElementById('angle-value'),
       format: formatAngleLabel,
-      glassOnly: true,
+      glassOnly: false,
     },
     curvature: {
       input: document.getElementById('curvature-slider'),
       output: document.getElementById('curvature-value'),
       format: (v) => v.toFixed(2),
-      glassOnly: true,
+      glassOnly: false,
     },
     highlightStrength: {
       input: document.getElementById('highlights-slider'),
       output: document.getElementById('highlights-value'),
-      format: formatMultiplierLabel,
-      glassOnly: true,
-    },
-    waveWhite: {
-      input: document.getElementById('wave-white-slider'),
-      output: document.getElementById('wave-white-value'),
       format: formatMultiplierLabel,
       glassOnly: false,
     },
@@ -142,7 +235,7 @@ function initShowcase() {
       input: document.getElementById('frost-slider'),
       output: document.getElementById('frost-value'),
       format: formatMultiplierLabel,
-      glassOnly: true,
+      glassOnly: false,
     },
   };
 
@@ -150,108 +243,571 @@ function initShowcase() {
   const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   const isSoftwareGl = detectSoftwareWebGL();
 
-  if (query.clean) {
-    document.body.classList.add('is-clean-capture');
-  }
+  // Persisted collections
+  let savedDesigns = loadSavedDesignsFromStorage();
+  let presetOverrides = loadPresetOverridesFromStorage();
 
-  function presetToStudioPalette(theme) {
-    return {
-      ...theme,
-      colors: [theme.colorLeft, theme.colorMid, theme.colorAccent],
-    };
-  }
+  // Active view & banners
+  let currentView = 'showcase';
+  let showcaseBanners = [];
+  let studioWaveBanner = null;
+  let studioGlassBanner = null;
+  let studioCombinedBanner = null;
 
-  let studioPresetId = query.preset && THEME_BY_ID[query.preset] ? query.preset : THEMES[0].id;
-  let studioPalette = presetToStudioPalette(THEME_BY_ID[studioPresetId]);
-  let isCustomPalette = false;
-  let studioPatternId = normalizePatternId(query.pattern, DEFAULT_PATTERN_ID) || DEFAULT_PATTERN_ID;
+  // Editing context inside Studio:
+  // { mode: 'new' } | { mode: 'preset', id: string } | { mode: 'design', id: string }
+  let editTarget = { mode: 'new', id: null };
+
+  // Active Studio shader state
+  const initialPreset = resolvePresetConfig(
+    THEME_BY_ID[query.preset] || THEMES[0],
+    presetOverrides[(THEME_BY_ID[query.preset] || THEMES[0]).id],
+  );
+  let studioPresetId = initialPreset.id;
+  let studioPalette = {
+    colorLeft: initialPreset.colorLeft,
+    colorMid: initialPreset.colorMid,
+    colorAccent: initialPreset.colorAccent,
+    colorHighlight: initialPreset.colorHighlight,
+    rightReturnColor: initialPreset.rightReturnColor,
+    creviceTint: initialPreset.creviceTint,
+    colors: [...initialPreset.colors],
+    washCenter: initialPreset.washCenter,
+    washWidth: initialPreset.washWidth,
+    washStrength: initialPreset.washStrength,
+    topAccentStrength: initialPreset.topAccentStrength,
+    phaseOffset: initialPreset.phaseOffset,
+  };
+  let isCustomPalette = initialPreset.isModified;
+  let studioPatternId = normalizePatternId(query.pattern, initialPreset.pattern) || DEFAULT_PATTERN_ID;
   let patternParamsByPattern = createInitialPatternParamsMap();
-  let applyPatternToAll = false;
+  patternParamsByPattern[studioPatternId] = clampPatternParams(studioPatternId, initialPreset.patternParams);
+  let glassSettings = clampGlassSettings({
+    ...initialPreset.glassSettings,
+    ...query.glassOverrides,
+  });
+  let glassEnabled = Boolean(query.glassEnabled);
+  let showPreviewCards = Boolean(query.previewCards);
+  let studioSpeed = clampSpeed(query.speed ?? initialPreset.speed);
+  let studioPlaying = query.pinnedTime === null && !reducedMotionQuery.matches;
+  let activeControlTab = 'all';
+
   let renderedColorCount = -1;
   let draggedColorIndex = -1;
-
-  function loadSavedDesignsFromStorage() {
-    try {
-      const raw = window.localStorage?.getItem(SAVED_DESIGNS_STORAGE_KEY);
-      if (!raw) return [];
-      const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return [];
-      return parsed.map(sanitizeSavedDesign).filter(Boolean);
-    } catch {
-      return [];
-    }
-  }
-
-  function persistSavedDesigns(list) {
-    try {
-      window.localStorage?.setItem(SAVED_DESIGNS_STORAGE_KEY, JSON.stringify(list));
-    } catch {
-      // Gracefully strip oldest thumbnails if localStorage quota is full
-      const trimmed = list.map((item, idx) => (idx >= 6 ? { ...item, thumbnailDataUrl: null } : item));
-      try {
-        window.localStorage?.setItem(SAVED_DESIGNS_STORAGE_KEY, JSON.stringify(trimmed));
-      } catch {
-        // Storage unavailable
-      }
-    }
-  }
-
-  let savedDesigns = loadSavedDesignsFromStorage();
-
-  // Instantiate Studio + 8 Preset WebGL two-pass fluted glass banners
-  const banners = [];
-  const galleryBanners = [];
-  let studioBanner = null;
-  const hosts = document.querySelectorAll('[data-canvas-host]');
-
-  for (const host of hosts) {
-    const hostId = host.getAttribute('data-canvas-host');
-    if (hostId === 'studio') {
-      try {
-        studioBanner = new FlutedBanner(host, { ...studioPalette, id: 'studio', name: 'Studio' });
-        banners.push(studioBanner);
-      } catch (err) {
-        console.warn('WebGL init failed for studio:', err);
-      }
-      continue;
-    }
-
-    const theme = THEME_BY_ID[hostId];
-    if (!theme) continue;
-    try {
-      const banner = new FlutedBanner(host, theme);
-      banners.push(banner);
-      galleryBanners.push(banner);
-    } catch (err) {
-      // Static CSS gradient fallback remains visible behind the host if WebGL fails
-      console.warn(`WebGL init failed for ${hostId}:`, err);
-    }
-  }
-
   let isPinned = query.pinnedTime !== null;
   let simTime = isPinned ? query.pinnedTime : 0;
-  let speed = clampSpeed(query.speed ?? 1);
-  let glassSettings = clampGlassSettings(query.glassOverrides);
-  let glassEnabled = Boolean(query.glassEnabled);
-  let controlsOpen = !query.clean;
-  let isPlaying = !isPinned && !reducedMotionQuery.matches;
-  let showPreviewCards = Boolean(query.previewCards);
 
   let rafId = 0;
   let timerId = 0;
+  let toastTimer = 0;
   let copyResetTimer = 0;
   let copyPaletteTimer = 0;
-  let saveBtnTimer = 0;
   let lastTimestamp = performance.now();
 
-  function buildGradientCss(colors) {
-    const stops = colors
-      .map((c, idx) => {
-        const pct = colors.length <= 1 ? 0 : Math.round((idx / (colors.length - 1)) * 100);
-        return `${c} ${pct}%`;
-      })
-      .join(', ');
-    return `linear-gradient(117deg, ${stops})`;
+  // Populate 12 palette preset pills inside Studio's Color Wave card
+  const presetPillBtns = [];
+  if (studioPresetPillsEl) {
+    studioPresetPillsEl.innerHTML = '';
+    for (const theme of THEMES) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pill-btn';
+      btn.dataset.studioPreset = theme.id;
+      btn.setAttribute('aria-pressed', String(theme.id === studioPresetId));
+
+      const dots = document.createElement('span');
+      dots.className = 'pill-dots';
+      dots.setAttribute('aria-hidden', 'true');
+      for (const hex of [theme.colorLeft, theme.colorMid, theme.colorAccent]) {
+        const dot = document.createElement('span');
+        dot.style.background = hex;
+        dots.appendChild(dot);
+      }
+
+      btn.appendChild(dots);
+      btn.appendChild(document.createTextNode(theme.name));
+      btn.addEventListener('click', () => {
+        applyPalettePresetInStudio(theme.id);
+      });
+      studioPresetPillsEl.appendChild(btn);
+      presetPillBtns.push(btn);
+    }
+  }
+
+  function showToast(message, showShowcaseLink = true) {
+    if (!toastEl || !toastMsgEl) return;
+    toastMsgEl.textContent = message;
+    if (toastLinkEl) {
+      toastLinkEl.hidden = !showShowcaseLink || currentView === 'showcase';
+    }
+    toastEl.hidden = false;
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => {
+      toastEl.hidden = true;
+    }, 3400);
+  }
+
+  // =========================================================================
+  // ANIMATION LOOP (Single shared loop driving active view's visible banners)
+  // =========================================================================
+
+  function getActiveBanners() {
+    if (currentView === 'showcase') {
+      return showcaseBanners;
+    }
+    return [studioWaveBanner, studioGlassBanner, studioCombinedBanner].filter(Boolean);
+  }
+
+  function isLoopActive() {
+    if (isPinned || reducedMotionQuery.matches) return false;
+    if (currentView === 'showcase') return true;
+    return studioPlaying;
+  }
+
+  function renderActiveView(timeSec, force = false) {
+    const active = getActiveBanners();
+    for (const banner of active) {
+      banner.setTime(timeSec, force);
+    }
+    if (studioViewEl) {
+      studioViewEl.dataset.shaderTime = timeSec.toFixed(3);
+    }
+  }
+
+  function cancelScheduledLoop() {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    if (timerId) {
+      window.clearTimeout(timerId);
+      timerId = 0;
+    }
+  }
+
+  function scheduleAfterDraw(callback) {
+    const gl = getSharedFlutedEngine().getGLContext();
+    if (gl && typeof gl.fenceSync === 'function') {
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      const poll = () => {
+        if (!isLoopActive()) {
+          if (sync) gl.deleteSync(sync);
+          return;
+        }
+        const status = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.SIGNALED;
+        if (status === gl.UNSIGNALED) {
+          timerId = window.setTimeout(poll, 5);
+        } else {
+          if (sync) gl.deleteSync(sync);
+          timerId = window.setTimeout(callback, 80);
+        }
+      };
+      timerId = window.setTimeout(poll, 5);
+    } else {
+      timerId = window.setTimeout(callback, 80);
+    }
+  }
+
+  function tick() {
+    if (!isLoopActive()) return;
+    const now = performance.now();
+    const dt = Math.min((now - lastTimestamp) / 1000, 0.1);
+    lastTimestamp = now;
+
+    const rate = currentView === 'studio' ? studioSpeed : SHOWCASE_DRIFT_RATE;
+    simTime += dt * rate;
+    renderActiveView(simTime, false);
+
+    if (isSoftwareGl) {
+      scheduleAfterDraw(tick);
+    } else {
+      rafId = requestAnimationFrame(tick);
+    }
+  }
+
+  function startLoop() {
+    cancelScheduledLoop();
+    if (!isLoopActive()) return;
+    lastTimestamp = performance.now();
+    if (isSoftwareGl) {
+      scheduleAfterDraw(tick);
+    } else {
+      rafId = requestAnimationFrame(tick);
+    }
+  }
+
+  // =========================================================================
+  // PAGE 1: MAIN SHOWCASE (Control-free Gallery + Saved Creations + Bento)
+  // =========================================================================
+
+  function disposeShowcaseBanners() {
+    for (const banner of showcaseBanners) {
+      banner.dispose();
+    }
+    showcaseBanners = [];
+  }
+
+  function createGalleryCard({
+    cardClass,
+    testId,
+    title,
+    colors,
+    patternId,
+    glassSettings: gs,
+    isModified = false,
+    onClick,
+  }) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = cardClass;
+    card.dataset.testid = testId;
+    card.style.background = buildGradientCss(colors);
+    card.setAttribute('aria-label', `Open ${title} in Studio`);
+
+    const host = document.createElement('div');
+    host.className = 'banner-canvas-host';
+    card.appendChild(host);
+
+    const ring = document.createElement('div');
+    ring.className = 'card-frame-ring';
+    ring.setAttribute('aria-hidden', 'true');
+    card.appendChild(ring);
+
+    const caption = document.createElement('div');
+    caption.className = 'card-caption';
+
+    const mainInfo = document.createElement('div');
+    mainInfo.className = 'card-caption-main';
+
+    const titleRow = document.createElement('div');
+    titleRow.className = 'card-caption-title-row';
+
+    const titleEl = document.createElement('h3');
+    titleEl.className = 'card-title';
+    titleEl.textContent = title;
+    titleRow.appendChild(titleEl);
+
+    if (isModified) {
+      const modPill = document.createElement('span');
+      modPill.className = 'card-modified-dot';
+      modPill.textContent = 'Edited';
+      titleRow.appendChild(modPill);
+    }
+
+    const patName = PATTERN_BY_ID[patternId]?.name || patternId;
+    const gPatName = GLASS_PATTERN_BY_ID[gs.glassPattern]?.name || 'C-Curve';
+    const gTypName = GLASS_TYPE_BY_ID[gs.glassType]?.name || 'Reeded Convex';
+
+    const metaEl = document.createElement('span');
+    metaEl.className = 'card-meta';
+    metaEl.textContent = `${patName} · ${gPatName} · ${gTypName}`;
+
+    mainInfo.appendChild(titleRow);
+    mainInfo.appendChild(metaEl);
+
+    const rightInfo = document.createElement('div');
+    rightInfo.className = 'card-caption-right';
+
+    const swatches = document.createElement('span');
+    swatches.className = 'swatch-strip';
+    swatches.setAttribute('aria-hidden', 'true');
+    for (const hex of colors.slice(0, 5)) {
+      const dot = document.createElement('span');
+      dot.className = 'swatch';
+      dot.style.background = hex;
+      swatches.appendChild(dot);
+    }
+
+    const cta = document.createElement('span');
+    cta.className = 'card-hover-cta';
+    cta.setAttribute('aria-hidden', 'true');
+    cta.textContent = 'Edit →';
+
+    rightInfo.appendChild(swatches);
+    rightInfo.appendChild(cta);
+
+    caption.appendChild(mainInfo);
+    caption.appendChild(rightInfo);
+    card.appendChild(caption);
+
+    card.addEventListener('click', onClick);
+    return { card, host };
+  }
+
+  function mountShowcaseView() {
+    disposeShowcaseBanners();
+
+    // 1. Saved Creations section (appears above curated presets when non-empty)
+    if (savedShowcaseSectionEl && savedShowcaseGridEl && savedShowcaseCountEl) {
+      savedShowcaseGridEl.innerHTML = '';
+      if (savedDesigns.length === 0) {
+        savedShowcaseSectionEl.hidden = true;
+      } else {
+        savedShowcaseSectionEl.hidden = false;
+        savedShowcaseCountEl.textContent = String(savedDesigns.length);
+        savedShowcaseGridEl.classList.toggle('is-single', savedDesigns.length === 1);
+        savedShowcaseGridEl.classList.toggle(
+          'is-odd',
+          savedDesigns.length >= 3 && savedDesigns.length % 2 === 1,
+        );
+
+        for (const design of savedDesigns) {
+          const derived = deriveMultiColorPalette(design.colors, design.highlight);
+          const { card, host } = createGalleryCard({
+            cardClass: 'saved-card',
+            testId: `saved-${design.id}`,
+            title: design.name,
+            colors: derived.colors,
+            patternId: design.pattern,
+            glassSettings: design.glassSettings,
+            onClick: () => {
+              window.location.hash = `#/studio?editDesign=${encodeURIComponent(design.id)}`;
+            },
+          });
+          savedShowcaseGridEl.appendChild(card);
+
+          try {
+            const banner = new FlutedBanner(host, derived, {
+              renderMode: 'combined',
+              aspectAwareFlutes: true,
+              speedMultiplier: design.speed ?? 1.0,
+              maxDpr: 1.0,
+              halfResBackdrop: true,
+              rootMargin: '40px 0px',
+            });
+            const patInfo = PATTERN_BY_ID[design.pattern] || PATTERNS[0];
+            banner.setPattern(patInfo.index, false);
+            banner.setPatternParams(design.patternParams, false);
+            banner.setGlassSettings(design.glassSettings, false);
+            showcaseBanners.push(banner);
+          } catch (err) {
+            console.warn(`WebGL init failed for saved design ${design.id}:`, err);
+          }
+        }
+      }
+    }
+
+    // 2. 12 Curated Showcase Presets (asymmetric editorial bento grid)
+    if (presetsBentoGridEl) {
+      presetsBentoGridEl.innerHTML = '';
+      if (presetsShowcaseCountEl) {
+        presetsShowcaseCountEl.textContent = String(THEMES.length);
+      }
+
+      THEMES.forEach((baseTheme, index) => {
+        const resolved = resolvePresetConfig(baseTheme, presetOverrides[baseTheme.id]);
+        const isClosingCard = index === THEMES.length - 1;
+        const layoutClass = `bento-card bento-card--${resolved.layout}${isClosingCard ? ' bento-card--closing' : ''}`;
+        const { card, host } = createGalleryCard({
+          cardClass: layoutClass,
+          testId: `banner-${resolved.id}`,
+          title: resolved.name,
+          colors: resolved.colors,
+          patternId: resolved.pattern,
+          glassSettings: resolved.glassSettings,
+          isModified: resolved.isModified,
+          onClick: () => {
+            window.location.hash = `#/studio?editPreset=${encodeURIComponent(resolved.id)}`;
+          },
+        });
+        presetsBentoGridEl.appendChild(card);
+
+        try {
+          const banner = new FlutedBanner(host, resolved, {
+            renderMode: 'combined',
+            aspectAwareFlutes: true,
+            speedMultiplier: resolved.speed ?? 1.0,
+            maxDpr: 1.0,
+            halfResBackdrop: true,
+            rootMargin: '40px 0px',
+          });
+          const patInfo = PATTERN_BY_ID[resolved.pattern] || PATTERNS[0];
+          banner.setPattern(patInfo.index, false);
+          banner.setPatternParams(resolved.patternParams, false);
+          banner.setGlassSettings(resolved.glassSettings, false);
+          showcaseBanners.push(banner);
+        } catch (err) {
+          console.warn(`WebGL init failed for preset ${resolved.id}:`, err);
+        }
+      });
+    }
+  }
+
+  // =========================================================================
+  // PAGE 2: STUDIO WORKBENCH (3-Stage Output + Separated Controls)
+  // =========================================================================
+
+  function disposeStudioBanners() {
+    studioWaveBanner?.dispose();
+    studioGlassBanner?.dispose();
+    studioCombinedBanner?.dispose();
+    studioWaveBanner = null;
+    studioGlassBanner = null;
+    studioCombinedBanner = null;
+  }
+
+  function ensureStudioBanners() {
+    if (studioWaveBanner && studioGlassBanner && studioCombinedBanner) return;
+    disposeStudioBanners();
+
+    if (waveHostEl) {
+      studioWaveBanner = new FlutedBanner(waveHostEl, studioPalette, {
+        renderMode: 'wave_only',
+        aspectAwareFlutes: true,
+        maxDpr: 1.5,
+        halfResBackdrop: false,
+      });
+    }
+    if (glassHostEl) {
+      studioGlassBanner = new FlutedBanner(glassHostEl, studioPalette, {
+        renderMode: 'glass_only',
+        aspectAwareFlutes: true,
+        maxDpr: 1.5,
+        halfResBackdrop: false,
+      });
+    }
+    if (combinedHostEl) {
+      studioCombinedBanner = new FlutedBanner(combinedHostEl, studioPalette, {
+        renderMode: 'combined',
+        aspectAwareFlutes: true,
+        maxDpr: 1.5,
+        halfResBackdrop: false,
+      });
+    }
+  }
+
+  function syncPreviewCardLensRect(forceRender = false) {
+    if (!studioCombinedBanner || !studioCombinedFrame || !studioPreviewCardEl) return;
+    const frameW = studioCombinedFrame.clientWidth;
+    const frameH = studioCombinedFrame.clientHeight;
+    const cardW = studioPreviewCardEl.offsetWidth;
+    const cardH = studioPreviewCardEl.offsetHeight;
+    if (frameW < 2 || frameH < 2 || cardW < 2 || cardH < 2) return;
+
+    const aspect = frameW / frameH;
+    const left = studioPreviewCardEl.offsetLeft;
+    const top = studioPreviewCardEl.offsetTop;
+    const padBottom = 24;
+    const boxH = cardH + padBottom;
+    const cxPx = left + cardW * 0.5;
+    const cyPx = top + boxH * 0.5;
+
+    const pCx = (cxPx / frameW - 0.5) * aspect;
+    const pCy = 1.0 - cyPx / frameH - 0.5;
+    const pHw = (cardW * 0.5) / frameH;
+    const pHh = (boxH * 0.5) / frameH;
+    const pRadius = 16 / frameH;
+
+    studioCombinedBanner.setCardLensRect(pCx, pCy, pHw, pHh, pRadius, forceRender);
+  }
+
+  let cardLensResizeObserver = null;
+  if (studioCombinedFrame && typeof ResizeObserver !== 'undefined') {
+    cardLensResizeObserver = new ResizeObserver(() => {
+      if (currentView === 'studio') {
+        syncPreviewCardLensRect(showPreviewCards);
+      }
+    });
+    cardLensResizeObserver.observe(studioCombinedFrame);
+  }
+
+  function applyStudioToBanners(force = true) {
+    const patternInfo = PATTERN_BY_ID[studioPatternId] || PATTERNS[0];
+    const activeParams = patternParamsByPattern[studioPatternId];
+
+    if (studioWaveBanner) {
+      studioWaveBanner.setPalette(studioPalette, false);
+      studioWaveBanner.setPattern(patternInfo.index, false);
+      studioWaveBanner.setPatternParams(activeParams, false);
+      studioWaveBanner.setGlassSettings(glassSettings, false);
+      if (force) studioWaveBanner.render(true);
+    }
+
+    if (studioGlassBanner) {
+      studioGlassBanner.setPalette(studioPalette, false);
+      studioGlassBanner.setGlassSettings(glassSettings, false);
+      studioGlassBanner.setCardLens(false, false);
+      if (force) studioGlassBanner.render(true);
+    }
+
+    if (studioCombinedBanner) {
+      studioCombinedBanner.setPalette(studioPalette, false);
+      studioCombinedBanner.setPattern(patternInfo.index, false);
+      studioCombinedBanner.setPatternParams(activeParams, false);
+      studioCombinedBanner.setGlassSettings(glassSettings, false);
+      studioCombinedBanner.setGlassEnabled(glassEnabled, false);
+      studioCombinedBanner.setCardLens(showPreviewCards, false);
+      if (showPreviewCards) {
+        syncPreviewCardLensRect(false);
+      }
+      if (force) studioCombinedBanner.render(true);
+    }
+  }
+
+  function syncStudioHeaderContext() {
+    if (!studioContextText) return;
+    const isPresetEdit = editTarget.mode === 'preset' && Boolean(THEME_BY_ID[editTarget.id]);
+    const isDesignEdit =
+      editTarget.mode === 'design' && savedDesigns.some((d) => d.id === editTarget.id);
+
+    if (isPresetEdit) {
+      const baseTheme = THEME_BY_ID[editTarget.id];
+      const hasOverride = Boolean(presetOverrides[editTarget.id]);
+      studioContextText.textContent = hasOverride
+        ? `Editing Preset · ${baseTheme.name} (Modified)`
+        : `Editing Preset · ${baseTheme.name}`;
+      studioContextText.classList.add('is-editing');
+      if (studioUpdateBtn) {
+        studioUpdateBtn.hidden = false;
+        studioUpdateBtn.textContent = 'Update Preset';
+      }
+      if (studioSaveNewBtn) {
+        studioSaveNewBtn.textContent = 'Save as New';
+        studioSaveNewBtn.className = 'btn btn--subtle';
+      }
+      if (studioRestorePresetBtn) {
+        studioRestorePresetBtn.hidden = !hasOverride;
+      }
+      if (studioDeleteDesignBtn) {
+        studioDeleteDesignBtn.hidden = true;
+      }
+    } else if (isDesignEdit) {
+      const design = savedDesigns.find((d) => d.id === editTarget.id);
+      studioContextText.textContent = `Editing Saved · ${design?.name || 'Design'}`;
+      studioContextText.classList.add('is-editing');
+      if (studioUpdateBtn) {
+        studioUpdateBtn.hidden = false;
+        studioUpdateBtn.textContent = 'Update Design';
+      }
+      if (studioSaveNewBtn) {
+        studioSaveNewBtn.textContent = 'Save as New';
+        studioSaveNewBtn.className = 'btn btn--subtle';
+      }
+      if (studioRestorePresetBtn) {
+        studioRestorePresetBtn.hidden = true;
+      }
+      if (studioDeleteDesignBtn) {
+        studioDeleteDesignBtn.hidden = false;
+      }
+    } else {
+      editTarget = { mode: 'new', id: null };
+      studioContextText.textContent = 'New Study';
+      studioContextText.classList.remove('is-editing');
+      if (studioUpdateBtn) {
+        studioUpdateBtn.hidden = true;
+      }
+      if (studioSaveNewBtn) {
+        studioSaveNewBtn.textContent = 'Save to Showcase';
+        studioSaveNewBtn.className = 'btn btn--primary';
+      }
+      if (studioRestorePresetBtn) {
+        studioRestorePresetBtn.hidden = true;
+      }
+      if (studioDeleteDesignBtn) {
+        studioDeleteDesignBtn.hidden = true;
+      }
+    }
   }
 
   function clearChipDropIndicators() {
@@ -492,9 +1048,10 @@ function initShowcase() {
       addBtn.id = 'studio-add-color';
       addBtn.className = 'add-color-btn';
       addBtn.disabled = colors.length >= MAX_PALETTE_COLORS;
-      addBtn.textContent = colors.length >= MAX_PALETTE_COLORS
-        ? `Max Colors (${MAX_PALETTE_COLORS}/${MAX_PALETTE_COLORS})`
-        : `+ Add Color (${colors.length}/${MAX_PALETTE_COLORS})`;
+      addBtn.textContent =
+        colors.length >= MAX_PALETTE_COLORS
+          ? `Max (${MAX_PALETTE_COLORS}/${MAX_PALETTE_COLORS})`
+          : `+ Add Color (${colors.length}/${MAX_PALETTE_COLORS})`;
       addBtn.addEventListener('click', () => {
         if (studioPalette.colors.length >= MAX_PALETTE_COLORS) return;
         const nextStop = suggestNextPaletteColor(studioPalette.colors);
@@ -506,7 +1063,6 @@ function initShowcase() {
       return;
     }
 
-    // In-place sync preserves active text-input cursor/focus while dragging or typing
     colors.forEach((hex, idx) => {
       const upper = String(hex).toUpperCase();
       const picker = document.getElementById(`studio-color-${idx}-picker`);
@@ -531,27 +1087,47 @@ function initShowcase() {
     }
   }
 
+  function syncControlTabVisibility() {
+    for (const btn of controlTabBtns) {
+      const tab = btn.getAttribute('data-control-tab');
+      btn.setAttribute('aria-selected', String(tab === activeControlTab));
+    }
+    if (colorWaveCardEl) {
+      colorWaveCardEl.hidden = activeControlTab === 'glass';
+    }
+    if (glassOpticsCardEl) {
+      glassOpticsCardEl.hidden = activeControlTab === 'wave';
+    }
+  }
+
   function syncStudioUI() {
     const presetTheme = THEME_BY_ID[studioPresetId] || THEMES[0];
     const patternInfo = PATTERN_BY_ID[studioPatternId] || PATTERNS[0];
+    const glassPatInfo = GLASS_PATTERN_BY_ID[glassSettings.glassPattern];
+    const glassTypInfo = GLASS_TYPE_BY_ID[glassSettings.glassType];
+    const glassMeta = GLASS_PATTERN_UI_META[glassSettings.glassPattern];
 
-    if (studioStatusBadge) {
-      studioStatusBadge.textContent = isCustomPalette
-        ? `Custom (${studioPalette.colors.length} colors)`
+    syncStudioHeaderContext();
+    syncControlTabVisibility();
+
+    if (studioViewEl) {
+      studioViewEl.dataset.playing = String(studioPlaying);
+      studioViewEl.dataset.speed = studioSpeed.toFixed(2);
+      studioViewEl.dataset.refraction = glassSettings.refraction.toFixed(2);
+      studioViewEl.dataset.glassOverlay = String(glassEnabled);
+      studioViewEl.dataset.previewCards = String(showPreviewCards);
+      studioViewEl.dataset.pattern = studioPatternId;
+    }
+
+    // Color Wave UI
+    if (studioPaletteStatusEl) {
+      studioPaletteStatusEl.textContent = isCustomPalette
+        ? `Custom · ${studioPalette.colors.length} colors`
         : `Preset: ${presetTheme.name}`;
     }
 
-    if (studioCardPattern) {
-      studioCardPattern.textContent = patternInfo.name;
-    }
-    if (studioCardPreset) {
-      studioCardPreset.textContent = isCustomPalette
-        ? `Custom · ${studioPalette.colors.length} stops`
-        : presetTheme.name;
-    }
-
     for (const btn of presetPillBtns) {
-      const id = btn.getAttribute('data-studio-preset');
+      const id = btn.dataset.studioPreset;
       btn.setAttribute('aria-pressed', String(!isCustomPalette && id === studioPresetId));
     }
 
@@ -560,19 +1136,13 @@ function initShowcase() {
       btn.setAttribute('aria-pressed', String(id === studioPatternId));
     }
 
-    if (studioApplyAllInput) {
-      studioApplyAllInput.checked = applyPatternToAll;
-    }
-
     const activeSpecs = PATTERN_CONTROL_SPECS[studioPatternId] || PATTERN_CONTROL_SPECS[DEFAULT_PATTERN_ID];
     const activeParams = patternParamsByPattern[studioPatternId];
     for (let i = 0; i < 4; i += 1) {
       const ctrl = patternParamControls[i];
       const spec = activeSpecs[i];
       const val = activeParams[i];
-      if (ctrl.label) {
-        ctrl.label.textContent = spec.label;
-      }
+      if (ctrl.label) ctrl.label.textContent = spec.label;
       if (ctrl.input) {
         ctrl.input.min = String(spec.min);
         ctrl.input.max = String(spec.max);
@@ -587,307 +1157,62 @@ function initShowcase() {
 
     syncStudioColorChips();
 
-    if (studioBannerFrame) {
-      studioBannerFrame.style.background = buildGradientCss(studioPalette.colors);
-    }
-  }
-
-  function loadSavedDesignIntoStudio(design) {
-    if (!design) return;
-    const derived = deriveMultiColorPalette(design.colors, design.highlight);
-    studioPalette = {
-      ...studioPalette,
-      ...derived,
-    };
-    isCustomPalette = true;
-    studioPatternId = design.pattern;
-    patternParamsByPattern[design.pattern] = clampPatternParams(design.pattern, design.patternParams);
-    glassSettings = clampGlassSettings(design.glassSettings);
-    renderedColorCount = -1;
-    syncToolbarUI();
-    syncStudioUI();
-    applyOptics(true);
-    applyStudioState(true);
-    studioSectionEl?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-
-  function renderSavedDesigns() {
-    if (!savedDesignsSectionEl || !savedDesignsGridEl || !savedDesignsCountEl) return;
-    if (savedDesigns.length === 0) {
-      savedDesignsSectionEl.hidden = true;
-      savedDesignsGridEl.innerHTML = '';
-      savedDesignsCountEl.textContent = '0 saved';
-      return;
-    }
-
-    savedDesignsSectionEl.hidden = false;
-    savedDesignsCountEl.textContent = `${savedDesigns.length} saved`;
-    savedDesignsGridEl.classList.toggle('is-single', savedDesigns.length === 1);
-    savedDesignsGridEl.innerHTML = '';
-
-    for (const design of savedDesigns) {
-      const card = document.createElement('article');
-      card.className = 'saved-design-card';
-      card.dataset.savedDesignId = design.id;
-
-      const preview = document.createElement('div');
-      preview.className = 'saved-design-preview';
-      preview.style.background = buildGradientCss(design.colors);
-      if (design.thumbnailDataUrl) {
-        const img = document.createElement('img');
-        img.src = design.thumbnailDataUrl;
-        img.alt = `${design.name} fluted glass preview`;
-        preview.appendChild(img);
-      }
-
-      const meta = document.createElement('div');
-      meta.className = 'saved-design-meta';
-
-      const info = document.createElement('div');
-      info.className = 'saved-design-info';
-
-      const titleRow = document.createElement('div');
-      titleRow.className = 'saved-design-title-row';
-
-      const nameEl = document.createElement('h3');
-      nameEl.className = 'saved-design-name';
-      nameEl.textContent = design.name;
-
-      const swatches = document.createElement('span');
-      swatches.className = 'swatch-strip';
-      swatches.setAttribute('aria-hidden', 'true');
-      for (const hex of design.colors) {
-        const dot = document.createElement('span');
-        dot.className = 'swatch';
-        dot.style.background = hex;
-        swatches.appendChild(dot);
-      }
-
-      titleRow.appendChild(nameEl);
-      titleRow.appendChild(swatches);
-
-      const patName = PATTERN_BY_ID[design.pattern]?.name || design.pattern;
-      const gPatName = GLASS_PATTERN_BY_ID[design.glassSettings.glassPattern]?.name || 'C-Curve';
-      const gTypName = GLASS_TYPE_BY_ID[design.glassSettings.glassType]?.name || 'Reeded Convex';
-      const tags = document.createElement('span');
-      tags.className = 'saved-design-tags';
-      tags.textContent = `${patName} · ${gPatName} · ${gTypName}`;
-
-      info.appendChild(titleRow);
-      info.appendChild(tags);
-
-      const actions = document.createElement('div');
-      actions.className = 'saved-design-actions';
-
-      const loadBtn = document.createElement('button');
-      loadBtn.type = 'button';
-      loadBtn.className = 'load-studio-btn';
-      loadBtn.textContent = 'Load in Studio';
-      loadBtn.addEventListener('click', () => loadSavedDesignIntoStudio(design));
-
-      const copyBtn = document.createElement('button');
-      copyBtn.type = 'button';
-      copyBtn.className = 'load-studio-btn';
-      copyBtn.textContent = 'Copy';
-      copyBtn.addEventListener('click', async () => {
-        const { thumbnailDataUrl: _omit, ...recipe } = design;
-        try {
-          await navigator.clipboard?.writeText(JSON.stringify(recipe, null, 2));
-          copyBtn.textContent = 'Copied!';
-          window.setTimeout(() => {
-            copyBtn.textContent = 'Copy';
-          }, 1400);
-        } catch {
-          console.info('Saved design:', recipe);
-        }
-      });
-
-      const delBtn = document.createElement('button');
-      delBtn.type = 'button';
-      delBtn.className = 'color-remove-btn';
-      delBtn.setAttribute('aria-label', `Delete ${design.name}`);
-      delBtn.title = `Delete ${design.name}`;
-      delBtn.textContent = '×';
-      delBtn.addEventListener('click', () => {
-        savedDesigns = savedDesigns.filter((item) => item.id !== design.id);
-        persistSavedDesigns(savedDesigns);
-        renderSavedDesigns();
-      });
-
-      actions.appendChild(loadBtn);
-      actions.appendChild(copyBtn);
-      actions.appendChild(delBtn);
-
-      meta.appendChild(info);
-      meta.appendChild(actions);
-
-      card.appendChild(preview);
-      card.appendChild(meta);
-      savedDesignsGridEl.appendChild(card);
-    }
-  }
-
-  function saveCurrentDesign() {
-    const patternInfo = PATTERN_BY_ID[studioPatternId] || PATTERNS[0];
-    const presetTheme = THEME_BY_ID[studioPresetId];
-    const rawName = studioSaveNameInput?.value.trim() || '';
-    const autoName = rawName || `${isCustomPalette ? 'Custom' : presetTheme?.name || 'Studio'} · ${patternInfo.name}`;
-    const thumb = studioBanner?.captureSnapshot(720) || null;
-
-    const entry = createSavedDesign({
-      name: autoName,
-      colors: studioPalette.colors,
-      highlight: studioPalette.colorHighlight,
-      pattern: studioPatternId,
-      patternParams: patternParamsByPattern[studioPatternId],
-      glassSettings,
-      thumbnailDataUrl: thumb,
-    });
-
-    savedDesigns = [entry, ...savedDesigns];
-    persistSavedDesigns(savedDesigns);
-    renderSavedDesigns();
-
-    if (studioSaveNameInput) {
-      studioSaveNameInput.value = '';
-    }
-    if (studioSaveBtn) {
-      studioSaveBtn.textContent = 'Saved!';
-      window.clearTimeout(saveBtnTimer);
-      saveBtnTimer = window.setTimeout(() => {
-        studioSaveBtn.textContent = 'Save Design';
-      }, 1400);
-    }
-    return entry;
-  }
-
-  function applyStudioState(force = true) {
-    const patternInfo = PATTERN_BY_ID[studioPatternId] || PATTERNS[0];
-    const activeParams = patternParamsByPattern[studioPatternId];
-    if (studioBanner) {
-      studioBanner.setPalette(studioPalette, false);
-      studioBanner.setPattern(patternInfo.index, false);
-      studioBanner.setPatternParams(activeParams, false);
-      if (force) {
-        studioBanner.render(true);
-      }
-    }
-
-    const galleryPatternIdx = applyPatternToAll ? patternInfo.index : 0;
-    const galleryParams = applyPatternToAll
-      ? activeParams
-      : getDefaultPatternParams(DEFAULT_PATTERN_ID);
-    for (const banner of galleryBanners) {
-      banner.setPattern(galleryPatternIdx, false);
-      banner.setPatternParams(galleryParams, false);
-      if (force) {
-        banner.render(true);
-      }
-    }
-  }
-
-  function selectStudioPreset(presetId, scrollToStudio = false) {
-    const theme = THEME_BY_ID[presetId];
-    if (!theme) return;
-    studioPresetId = theme.id;
-    studioPalette = presetToStudioPalette(theme);
-    isCustomPalette = false;
-    syncStudioUI();
-    applyStudioState(true);
-    if (scrollToStudio) {
-      studioSectionEl?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  }
-
-  function selectStudioPattern(patternId) {
-    const normalized = normalizePatternId(patternId, DEFAULT_PATTERN_ID) || DEFAULT_PATTERN_ID;
-    studioPatternId = normalized;
-    syncStudioUI();
-    applyStudioState(true);
-  }
-
-  function updateStudioMultiColors(nextColors, nextHighlight = studioPalette.colorHighlight) {
-    const derived = deriveMultiColorPalette(nextColors, nextHighlight);
-    studioPalette = {
-      ...studioPalette,
-      ...derived,
-    };
-    isCustomPalette = true;
-    syncStudioUI();
-    applyStudioState(true);
-  }
-
-  function syncToolbarUI() {
-    if (showcaseEl) {
-      showcaseEl.dataset.playing = String(isPlaying);
-      showcaseEl.dataset.speed = speed.toFixed(2);
-      showcaseEl.dataset.refraction = glassSettings.refraction.toFixed(2);
-      showcaseEl.dataset.glassOverlay = String(glassEnabled);
-      showcaseEl.dataset.previewCards = String(showPreviewCards);
-      showcaseEl.dataset.shaderTime = simTime.toFixed(3);
-      showcaseEl.dataset.pattern = studioPatternId;
-    }
-
+    // Motion controls
     if (togglePlayBtn && togglePlayLabel && iconPause && iconPlay) {
-      togglePlayBtn.setAttribute('aria-pressed', String(!isPlaying));
+      togglePlayBtn.setAttribute('aria-pressed', String(!studioPlaying));
       togglePlayBtn.setAttribute(
         'aria-label',
-        isPlaying ? 'Pause banner animation' : 'Play banner animation',
+        studioPlaying ? 'Pause wave animation' : 'Play wave animation',
       );
-      togglePlayLabel.textContent = isPlaying ? 'Pause' : 'Play';
-      iconPause.classList.toggle('is-hidden', !isPlaying);
-      iconPlay.classList.toggle('is-hidden', isPlaying);
+      togglePlayLabel.textContent = studioPlaying ? 'Pause' : 'Play';
+      iconPause.classList.toggle('is-hidden', !studioPlaying);
+      iconPlay.classList.toggle('is-hidden', studioPlaying);
     }
 
     if (speedSlider && speedValue) {
-      speedSlider.value = String(speed);
-      speedValue.textContent = formatSpeedLabel(speed);
+      speedSlider.value = String(studioSpeed);
+      speedValue.textContent = formatSpeedLabel(studioSpeed);
+    }
+
+    // Glass Optics UI
+    for (const btn of glassPatternBtns) {
+      const id = btn.getAttribute('data-glass-pattern');
+      btn.setAttribute('aria-pressed', String(id === glassSettings.glassPattern));
+    }
+
+    for (const btn of glassTypeBtns) {
+      const id = btn.getAttribute('data-glass-type');
+      btn.setAttribute('aria-pressed', String(id === glassSettings.glassType));
     }
 
     if (refractionSlider && refractionValue) {
       refractionSlider.value = String(glassSettings.refraction);
-      refractionSlider.disabled = !glassEnabled;
       refractionValue.textContent = formatRefractionLabel(glassSettings.refraction);
-      refractionControl?.classList.toggle('is-muted', !glassEnabled);
+      refractionControl?.classList.remove('is-muted');
     }
 
-    for (const [key, control] of Object.entries(drawerSliders)) {
+    for (const [key, control] of Object.entries(slidersMap)) {
       const val = glassSettings[key];
-      const patternMeta = GLASS_PATTERN_UI_META[glassSettings.glassPattern];
-      const isPatternDisabled = key === 'curvature' && patternMeta?.bendDisabled;
-      const shouldDisable = (control.glassOnly && !glassEnabled) || Boolean(isPatternDisabled);
+      const isPatternDisabled = key === 'curvature' && glassMeta?.bendDisabled;
       if (control.input) {
         control.input.value = String(val);
-        control.input.disabled = shouldDisable;
-        control.input.closest('.drawer-control')?.classList.toggle('is-muted', shouldDisable);
+        control.input.disabled = Boolean(isPatternDisabled);
+        control.input.closest('.slider-tile')?.classList.toggle('is-muted', Boolean(isPatternDisabled));
       }
       if (control.output) {
         control.output.textContent = control.format(val);
       }
     }
 
-    const glassMeta = GLASS_PATTERN_UI_META[glassSettings.glassPattern];
     if (curvatureLabel && glassMeta) {
       curvatureLabel.textContent = glassMeta.bendLabel;
     }
     if (curvatureControl && glassMeta) {
-      curvatureControl.classList.toggle('is-muted', !glassEnabled || glassMeta.bendDisabled);
-    }
-
-    for (const btn of glassPatternBtns) {
-      const id = btn.getAttribute('data-glass-pattern');
-      btn.setAttribute('aria-pressed', String(id === glassSettings.glassPattern));
-      btn.disabled = !glassEnabled;
-    }
-
-    for (const btn of glassTypeBtns) {
-      const id = btn.getAttribute('data-glass-type');
-      btn.setAttribute('aria-pressed', String(id === glassSettings.glassType));
-      btn.disabled = !glassEnabled;
+      curvatureControl.classList.toggle('is-muted', Boolean(glassMeta.bendDisabled));
     }
 
     if (patternShapeSlider && patternShapeValue && glassMeta) {
-      const shapeDisabled = !glassEnabled || glassMeta.shapeDisabled;
+      const shapeDisabled = Boolean(glassMeta.shapeDisabled);
       patternShapeSlider.value = String(glassSettings.patternShape);
       patternShapeSlider.disabled = shapeDisabled;
       patternShapeValue.textContent = formatMultiplierLabel(glassSettings.patternShape);
@@ -899,109 +1224,134 @@ function initShowcase() {
 
     if (toggleGlassBtn) {
       toggleGlassBtn.setAttribute('aria-pressed', String(glassEnabled));
-      toggleGlassBtn.setAttribute(
-        'aria-label',
-        glassEnabled ? 'Hide fluted glass spline overlay' : 'Show fluted glass spline overlay',
-      );
     }
-
-    if (toggleControlsBtn && glassDrawer) {
-      toggleControlsBtn.setAttribute('aria-expanded', String(controlsOpen));
-      toggleControlsBtn.setAttribute('aria-pressed', String(controlsOpen));
-      glassDrawer.hidden = !controlsOpen;
-    }
-
     if (toggleCardBtn) {
       toggleCardBtn.setAttribute('aria-pressed', String(showPreviewCards));
     }
-  }
 
-  function applyOptics(force = true) {
-    for (const banner of banners) {
-      banner.setGlassEnabled(glassEnabled, false);
-      banner.setGlassSettings(glassSettings, false);
-      banner.setCardLens(showPreviewCards, false);
-      if (force) {
-        banner.render(true);
-      }
+    // Output stage badges & fallback gradients
+    const gradCss = buildGradientCss(studioPalette.colors);
+    if (studioWaveFrame) studioWaveFrame.style.background = gradCss;
+    if (studioCombinedFrame) studioCombinedFrame.style.background = gradCss;
+
+    if (stageWaveBadge) {
+      stageWaveBadge.textContent = `${patternInfo.name} · ${studioPalette.colors.length} colors · White ${formatMultiplierLabel(glassSettings.waveWhite)}`;
+    }
+    if (stageGlassBadge) {
+      stageGlassBadge.textContent = `${glassTypInfo?.name || 'Reeded Convex'} · ${glassPatInfo?.name || 'C-Curve'} · ${formatFluteCountLabel(glassSettings.fluteCount)}`;
+    }
+    if (stageCombinedBadge) {
+      const overlayNote = glassEnabled ? `${glassPatInfo?.name} × ${glassTypInfo?.name}` : 'Glass Bypassed';
+      stageCombinedBadge.textContent = `${patternInfo.name} · ${overlayNote}`;
+    }
+
+    if (studioCardPattern) studioCardPattern.textContent = patternInfo.name;
+    if (studioCardPreset) {
+      studioCardPreset.textContent = isCustomPalette
+        ? `Custom · ${studioPalette.colors.length} stops`
+        : presetTheme.name;
+    }
+    if (studioCardGlass) {
+      studioCardGlass.textContent = `${glassPatInfo?.name || 'C-Curve'} · ${glassTypInfo?.name || 'Reeded Convex'}`;
     }
   }
 
-  function renderAll(timeSec, force = false) {
-    for (const banner of banners) {
-      banner.setTime(timeSec, force);
-    }
-    if (showcaseEl) {
-      showcaseEl.dataset.shaderTime = timeSec.toFixed(3);
-    }
+  // =========================================================================
+  // STUDIO STATE MUTATION HELPERS
+  // =========================================================================
+
+  function applyPalettePresetInStudio(presetId) {
+    const theme = THEME_BY_ID[presetId];
+    if (!theme) return;
+    studioPresetId = theme.id;
+    studioPalette = {
+      ...theme,
+      colors: [theme.colorLeft, theme.colorMid, theme.colorAccent],
+    };
+    isCustomPalette = false;
+    renderedColorCount = -1;
+    syncStudioUI();
+    applyStudioToBanners(true);
   }
 
-  function cancelScheduledLoop() {
-    if (rafId) {
-      cancelAnimationFrame(rafId);
-      rafId = 0;
+  function loadFullPresetIntoStudio(presetId) {
+    const baseTheme = THEME_BY_ID[presetId];
+    if (!baseTheme) return;
+    const resolved = resolvePresetConfig(baseTheme, presetOverrides[presetId]);
+
+    editTarget = { mode: 'preset', id: baseTheme.id };
+    studioPresetId = baseTheme.id;
+    studioPalette = {
+      colorLeft: resolved.colorLeft,
+      colorMid: resolved.colorMid,
+      colorAccent: resolved.colorAccent,
+      colorHighlight: resolved.colorHighlight,
+      rightReturnColor: resolved.rightReturnColor,
+      creviceTint: resolved.creviceTint,
+      colors: [...resolved.colors],
+      washCenter: resolved.washCenter,
+      washWidth: resolved.washWidth,
+      washStrength: resolved.washStrength,
+      topAccentStrength: resolved.topAccentStrength,
+      phaseOffset: resolved.phaseOffset,
+    };
+    isCustomPalette = resolved.isModified;
+    studioPatternId = resolved.pattern;
+    patternParamsByPattern[resolved.pattern] = clampPatternParams(resolved.pattern, resolved.patternParams);
+    glassSettings = clampGlassSettings(resolved.glassSettings);
+    studioSpeed = clampSpeed(resolved.speed);
+    glassEnabled = true;
+    renderedColorCount = -1;
+    if (studioSaveNameInput) {
+      studioSaveNameInput.value = resolved.name;
     }
-    if (timerId) {
-      window.clearTimeout(timerId);
-      timerId = 0;
-    }
+    syncStudioUI();
+    applyStudioToBanners(true);
   }
 
-  /**
-   * Software-WebGL-safe frame pacing using WebGL2 fenceSync + 80ms breathing room
-   * so headless Chromium / CPU rasterizers stay responsive to clicks and screenshots.
-   */
-  function scheduleAfterDraw(callback) {
-    const activeBanner = banners.find((b) => b.isVisible && !b.isDisposed && !b.contextLost);
-    const gl = activeBanner?.getGLContext();
+  function loadSavedDesignIntoStudio(designId) {
+    const design = savedDesigns.find((d) => d.id === designId);
+    if (!design) return false;
+    const derived = deriveMultiColorPalette(design.colors, design.highlight);
 
-    if (gl && typeof gl.fenceSync === 'function') {
-      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      gl.flush();
-      const poll = () => {
-        if (!isPlaying) {
-          if (sync) gl.deleteSync(sync);
-          return;
-        }
-        const status = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.SIGNALED;
-        if (status === gl.UNSIGNALED) {
-          timerId = window.setTimeout(poll, 5);
-        } else {
-          if (sync) gl.deleteSync(sync);
-          timerId = window.setTimeout(callback, 80);
-        }
-      };
-      timerId = window.setTimeout(poll, 5);
-    } else {
-      timerId = window.setTimeout(callback, 80);
+    editTarget = { mode: 'design', id: design.id };
+    studioPalette = {
+      ...studioPalette,
+      ...derived,
+    };
+    isCustomPalette = true;
+    studioPatternId = design.pattern;
+    patternParamsByPattern[design.pattern] = clampPatternParams(design.pattern, design.patternParams);
+    glassSettings = clampGlassSettings(design.glassSettings);
+    studioSpeed = clampSpeed(design.speed ?? 1.0);
+    glassEnabled = true;
+    renderedColorCount = -1;
+    if (studioSaveNameInput) {
+      studioSaveNameInput.value = design.name;
     }
+    syncStudioUI();
+    applyStudioToBanners(true);
+    return true;
   }
 
-  function tick() {
-    if (!isPlaying) return;
-    const now = performance.now();
-    const dt = Math.min((now - lastTimestamp) / 1000, 0.1);
-    lastTimestamp = now;
-
-    simTime += dt * speed;
-    renderAll(simTime, false);
-
-    if (isSoftwareGl) {
-      scheduleAfterDraw(tick);
-    } else {
-      rafId = requestAnimationFrame(tick);
+  function resetStudioToFreshNewMode() {
+    editTarget = { mode: 'new', id: null };
+    if (studioSaveNameInput) {
+      studioSaveNameInput.value = '';
     }
+    syncStudioUI();
+    applyStudioToBanners(true);
   }
 
-  function startLoop() {
-    cancelScheduledLoop();
-    if (!isPlaying) return;
-    lastTimestamp = performance.now();
-    if (isSoftwareGl) {
-      scheduleAfterDraw(tick);
-    } else {
-      rafId = requestAnimationFrame(tick);
-    }
+  function updateStudioMultiColors(nextColors, nextHighlight = studioPalette.colorHighlight) {
+    const derived = deriveMultiColorPalette(nextColors, nextHighlight);
+    studioPalette = {
+      ...studioPalette,
+      ...derived,
+    };
+    isCustomPalette = true;
+    syncStudioUI();
+    applyStudioToBanners(true);
   }
 
   function updateGlassSetting(key, nextValue) {
@@ -1009,39 +1359,329 @@ function initShowcase() {
       ...glassSettings,
       [key]: nextValue,
     });
-    syncToolbarUI();
-    applyOptics(true);
+    syncStudioUI();
+    applyStudioToBanners(true);
   }
 
-  // Global controls wiring
-  togglePlayBtn?.addEventListener('click', () => {
-    isPinned = false;
-    isPlaying = !isPlaying;
-    syncToolbarUI();
-    if (isPlaying) {
+  function selectStudioPattern(patternId) {
+    const normalized = normalizePatternId(patternId, DEFAULT_PATTERN_ID) || DEFAULT_PATTERN_ID;
+    studioPatternId = normalized;
+    syncStudioUI();
+    applyStudioToBanners(true);
+  }
+
+  // Save / Update / Restore / Delete Actions
+  function saveCurrentAsNewDesign() {
+    const patternInfo = PATTERN_BY_ID[studioPatternId] || PATTERNS[0];
+    const presetTheme = THEME_BY_ID[studioPresetId];
+    const rawName = studioSaveNameInput?.value.trim() || '';
+    const autoName =
+      rawName || `${isCustomPalette ? 'Custom' : presetTheme?.name || 'Studio'} · ${patternInfo.name}`;
+
+    const entry = createSavedDesign({
+      name: autoName,
+      colors: studioPalette.colors,
+      highlight: studioPalette.colorHighlight,
+      pattern: studioPatternId,
+      patternParams: patternParamsByPattern[studioPatternId],
+      glassSettings,
+      speed: studioSpeed,
+      thumbnailDataUrl: null,
+    });
+
+    savedDesigns = [entry, ...savedDesigns];
+    persistSavedDesigns(savedDesigns);
+    editTarget = { mode: 'design', id: entry.id };
+    if (studioSaveNameInput) {
+      studioSaveNameInput.value = entry.name;
+    }
+    syncStudioHeaderContext();
+    showToast(`Saved “${entry.name}” to Showcase`, true);
+    return entry;
+  }
+
+  function updateCurrentEditTarget() {
+    if (editTarget.mode === 'preset' && editTarget.id && THEME_BY_ID[editTarget.id]) {
+      const baseTheme = THEME_BY_ID[editTarget.id];
+      const nextName = studioSaveNameInput?.value.trim() || baseTheme.name;
+      const override = createPresetOverride({
+        presetId: baseTheme.id,
+        name: nextName,
+        colors: studioPalette.colors,
+        highlight: studioPalette.colorHighlight,
+        pattern: studioPatternId,
+        patternParams: patternParamsByPattern[studioPatternId],
+        glassSettings,
+        speed: studioSpeed,
+      });
+      presetOverrides = {
+        ...presetOverrides,
+        [baseTheme.id]: override,
+      };
+      persistPresetOverrides(presetOverrides);
+      syncStudioHeaderContext();
+      showToast(`Updated preset “${nextName}”`, true);
+      return override;
+    }
+
+    if (editTarget.mode === 'design' && editTarget.id) {
+      const idx = savedDesigns.findIndex((d) => d.id === editTarget.id);
+      if (idx === -1) return saveCurrentAsNewDesign();
+      const existing = savedDesigns[idx];
+      const nextName = studioSaveNameInput?.value.trim() || existing.name;
+      const updated = createSavedDesign({
+        id: existing.id,
+        createdAt: existing.createdAt,
+        name: nextName,
+        colors: studioPalette.colors,
+        highlight: studioPalette.colorHighlight,
+        pattern: studioPatternId,
+        patternParams: patternParamsByPattern[studioPatternId],
+        glassSettings,
+        speed: studioSpeed,
+        thumbnailDataUrl: null,
+      });
+      savedDesigns = savedDesigns.map((item) => (item.id === existing.id ? updated : item));
+      persistSavedDesigns(savedDesigns);
+      syncStudioHeaderContext();
+      showToast(`Updated “${updated.name}”`, true);
+      return updated;
+    }
+
+    return saveCurrentAsNewDesign();
+  }
+
+  function restoreActivePresetDefault() {
+    if (editTarget.mode !== 'preset' || !editTarget.id || !THEME_BY_ID[editTarget.id]) return;
+    const presetId = editTarget.id;
+    const next = { ...presetOverrides };
+    delete next[presetId];
+    presetOverrides = next;
+    persistPresetOverrides(presetOverrides);
+    loadFullPresetIntoStudio(presetId);
+    showToast(`Restored “${THEME_BY_ID[presetId].name}” to default`, true);
+  }
+
+  function deleteActiveSavedDesign() {
+    if (editTarget.mode !== 'design' || !editTarget.id) return;
+    const target = savedDesigns.find((d) => d.id === editTarget.id);
+    savedDesigns = savedDesigns.filter((d) => d.id !== editTarget.id);
+    persistSavedDesigns(savedDesigns);
+    showToast(`Deleted “${target?.name || 'Saved Design'}”`, false);
+    window.location.hash = '#/';
+  }
+
+  // =========================================================================
+  // ROUTING BETWEEN SHOWCASE (#/) AND STUDIO (#/studio)
+  // =========================================================================
+
+  function syncRoute() {
+    const route = parseRouteHash(window.location.hash);
+    currentView = route.view;
+
+    const isStudio = currentView === 'studio';
+    if (showcaseViewEl) showcaseViewEl.hidden = isStudio;
+    if (studioViewEl) studioViewEl.hidden = !isStudio;
+    if (topbarShowcaseActions) topbarShowcaseActions.hidden = isStudio;
+    if (topbarStudioActions) topbarStudioActions.hidden = !isStudio;
+    if (studioContextSep) studioContextSep.hidden = !isStudio;
+    if (studioContextText) studioContextText.hidden = !isStudio;
+    if (brandMetaEl) {
+      brandMetaEl.textContent = isStudio ? 'Optical Shader Studio' : 'Optical Shader Showcase';
+    }
+    if (!isStudio && toastLinkEl) {
+      toastLinkEl.hidden = true;
+    }
+
+    if (isStudio) {
+      disposeShowcaseBanners();
+      ensureStudioBanners();
+
+      if (route.editPresetId && THEME_BY_ID[route.editPresetId]) {
+        loadFullPresetIntoStudio(route.editPresetId);
+      } else if (route.editDesignId && loadSavedDesignIntoStudio(route.editDesignId)) {
+        // Loaded saved design
+      } else {
+        resetStudioToFreshNewMode();
+      }
+
+      // Ensure freshly visible studio canvases measure their true box sizes immediately
+      requestAnimationFrame(() => {
+        studioWaveBanner?.resize();
+        studioGlassBanner?.resize();
+        studioCombinedBanner?.resize();
+        syncPreviewCardLensRect(false);
+        renderActiveView(simTime, true);
+      });
+    } else {
+      disposeStudioBanners();
+      mountShowcaseView();
+      requestAnimationFrame(() => {
+        for (const b of showcaseBanners) b.resize();
+        renderActiveView(simTime, true);
+      });
+    }
+
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    renderActiveView(simTime, true);
+    if (isLoopActive()) {
       startLoop();
     } else {
       cancelScheduledLoop();
-      renderAll(simTime, true);
+    }
+  }
+
+  // =========================================================================
+  // EVENT WIRING
+  // =========================================================================
+
+  window.addEventListener('hashchange', syncRoute);
+
+  for (const btn of controlTabBtns) {
+    btn.addEventListener('click', () => {
+      const tab = btn.getAttribute('data-control-tab');
+      if (tab === 'all' || tab === 'wave' || tab === 'glass') {
+        activeControlTab = tab;
+        syncControlTabVisibility();
+      }
+    });
+  }
+
+  // Studio header Save / Update / Restore / Delete
+  studioUpdateBtn?.addEventListener('click', () => {
+    updateCurrentEditTarget();
+  });
+
+  studioSaveNewBtn?.addEventListener('click', () => {
+    saveCurrentAsNewDesign();
+  });
+
+  studioSaveNameInput?.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (editTarget.mode === 'new') {
+        saveCurrentAsNewDesign();
+      } else {
+        updateCurrentEditTarget();
+      }
+    }
+  });
+
+  studioRestorePresetBtn?.addEventListener('click', () => {
+    restoreActivePresetDefault();
+  });
+
+  studioDeleteDesignBtn?.addEventListener('click', () => {
+    deleteActiveSavedDesign();
+  });
+
+  // Color Wave controls wiring
+  for (const btn of patternPillBtns) {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-studio-pattern');
+      if (id) selectStudioPattern(id);
+    });
+  }
+
+  for (let i = 0; i < patternParamControls.length; i += 1) {
+    patternParamControls[i].input?.addEventListener('input', (event) => {
+      const next = [...patternParamsByPattern[studioPatternId]];
+      next[i] = parseFloat(event.target.value);
+      patternParamsByPattern[studioPatternId] = clampPatternParams(studioPatternId, next);
+      syncStudioUI();
+      applyStudioToBanners(true);
+    });
+  }
+
+  studioResetPatternBtn?.addEventListener('click', () => {
+    patternParamsByPattern[studioPatternId] = getDefaultPatternParams(studioPatternId);
+    updateGlassSetting('waveWhite', DEFAULT_GLASS_SETTINGS.waveWhite);
+  });
+
+  studioRandomizeBtn?.addEventListener('click', () => {
+    const generated = generateHarmoniousPalette(undefined, studioPalette.colors.length);
+    studioPalette = {
+      ...studioPalette,
+      ...generated,
+    };
+    isCustomPalette = true;
+    syncStudioUI();
+    applyStudioToBanners(true);
+  });
+
+  studioResetWaveBtn?.addEventListener('click', () => {
+    const baseTheme = THEME_BY_ID[studioPresetId] || THEMES[0];
+    const defaultPat = baseTheme.defaultPattern || DEFAULT_PATTERN_ID;
+    studioPalette = {
+      ...baseTheme,
+      colors: [baseTheme.colorLeft, baseTheme.colorMid, baseTheme.colorAccent],
+    };
+    isCustomPalette = false;
+    studioPatternId = defaultPat;
+    patternParamsByPattern[defaultPat] = clampPatternParams(
+      defaultPat,
+      baseTheme.defaultPatternParams || getDefaultPatternParams(defaultPat),
+    );
+    studioSpeed = 1.0;
+    glassSettings = clampGlassSettings({
+      ...glassSettings,
+      waveWhite: baseTheme.defaultGlassSettings?.waveWhite ?? DEFAULT_GLASS_SETTINGS.waveWhite,
+    });
+    renderedColorCount = -1;
+    syncStudioUI();
+    applyStudioToBanners(true);
+  });
+
+  studioCopyPaletteBtn?.addEventListener('click', async () => {
+    const payload = JSON.stringify(
+      {
+        preset: isCustomPalette ? 'custom' : studioPresetId,
+        pattern: studioPatternId,
+        patternParams: serializePatternParams(
+          studioPatternId,
+          patternParamsByPattern[studioPatternId],
+        ),
+        waveWhite: glassSettings.waveWhite,
+        speed: studioSpeed,
+        colors: studioPalette.colors,
+        highlight: studioPalette.colorHighlight,
+      },
+      null,
+      2,
+    );
+    try {
+      await navigator.clipboard?.writeText(payload);
+      if (studioCopyPaletteBtn) {
+        studioCopyPaletteBtn.textContent = 'Copied!';
+        window.clearTimeout(copyPaletteTimer);
+        copyPaletteTimer = window.setTimeout(() => {
+          studioCopyPaletteBtn.textContent = 'Copy Palette';
+        }, 1500);
+      }
+    } catch {
+      console.info('Color wave palette:', payload);
+    }
+  });
+
+  // Motion controls wiring
+  togglePlayBtn?.addEventListener('click', () => {
+    isPinned = false;
+    studioPlaying = !studioPlaying;
+    syncStudioUI();
+    if (isLoopActive()) {
+      startLoop();
+    } else {
+      cancelScheduledLoop();
+      renderActiveView(simTime, true);
     }
   });
 
   speedSlider?.addEventListener('input', (event) => {
-    const nextVal = parseFloat(event.target.value);
-    speed = clampSpeed(nextVal);
-    syncToolbarUI();
+    studioSpeed = clampSpeed(parseFloat(event.target.value));
+    syncStudioUI();
   });
 
-  refractionSlider?.addEventListener('input', (event) => {
-    updateGlassSetting('refraction', parseFloat(event.target.value));
-  });
-
-  for (const [key, control] of Object.entries(drawerSliders)) {
-    control.input?.addEventListener('input', (event) => {
-      updateGlassSetting(key, parseFloat(event.target.value));
-    });
-  }
-
+  // Glass Optics controls wiring
   for (const btn of glassPatternBtns) {
     btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-glass-pattern');
@@ -1056,64 +1696,61 @@ function initShowcase() {
     });
   }
 
+  refractionSlider?.addEventListener('input', (event) => {
+    updateGlassSetting('refraction', parseFloat(event.target.value));
+  });
+
   patternShapeSlider?.addEventListener('input', (event) => {
     updateGlassSetting('patternShape', parseFloat(event.target.value));
   });
 
-  studioSaveBtn?.addEventListener('click', () => {
-    saveCurrentDesign();
-  });
-
-  studioSaveNameInput?.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      saveCurrentDesign();
-    }
-  });
-
-  savedDesignsClearBtn?.addEventListener('click', () => {
-    savedDesigns = [];
-    persistSavedDesigns(savedDesigns);
-    renderSavedDesigns();
-  });
+  for (const [key, control] of Object.entries(slidersMap)) {
+    control.input?.addEventListener('input', (event) => {
+      updateGlassSetting(key, parseFloat(event.target.value));
+    });
+  }
 
   toggleGlassBtn?.addEventListener('click', () => {
     glassEnabled = !glassEnabled;
-    syncToolbarUI();
-    applyOptics(true);
-  });
-
-  toggleControlsBtn?.addEventListener('click', () => {
-    controlsOpen = !controlsOpen;
-    syncToolbarUI();
+    syncStudioUI();
+    applyStudioToBanners(true);
   });
 
   toggleCardBtn?.addEventListener('click', () => {
     showPreviewCards = !showPreviewCards;
-    syncToolbarUI();
-    applyOptics(true);
+    syncStudioUI();
+    applyStudioToBanners(true);
   });
 
   resetGlassBtn?.addEventListener('click', () => {
-    glassSettings = clampGlassSettings(DEFAULT_GLASS_SETTINGS);
-    syncToolbarUI();
-    applyOptics(true);
+    // Preserve waveWhite since it belongs to Color Wave (Pass 1)
+    glassSettings = clampGlassSettings({
+      ...DEFAULT_GLASS_SETTINGS,
+      waveWhite: glassSettings.waveWhite,
+    });
+    glassEnabled = true;
+    showPreviewCards = false;
+    syncStudioUI();
+    applyStudioToBanners(true);
   });
 
   copyGlassBtn?.addEventListener('click', async () => {
+    const { waveWhite, ...glassOnly } = glassSettings;
     const payload = JSON.stringify(
       {
-        glass: glassSettings,
-        studio: {
+        colorWave: {
           preset: isCustomPalette ? null : studioPresetId,
           pattern: studioPatternId,
           patternParams: serializePatternParams(
             studioPatternId,
             patternParamsByPattern[studioPatternId],
           ),
+          waveWhite,
+          speed: studioSpeed,
           colors: studioPalette.colors,
           highlight: studioPalette.colorHighlight,
         },
+        glassOptics: glassOnly,
       },
       null,
       2,
@@ -1124,237 +1761,101 @@ function initShowcase() {
         copyGlassBtn.textContent = 'Copied!';
         window.clearTimeout(copyResetTimer);
         copyResetTimer = window.setTimeout(() => {
-          copyGlassBtn.textContent = 'Copy Settings';
-        }, 1600);
+          copyGlassBtn.textContent = 'Copy JSON';
+        }, 1500);
       }
     } catch {
-      console.info('Showcase settings:', payload);
+      console.info('Full shader recipe:', payload);
     }
   });
 
-  // Studio controls wiring
-  for (const btn of presetPillBtns) {
-    btn.addEventListener('click', () => {
-      const id = btn.getAttribute('data-studio-preset');
-      if (id) selectStudioPreset(id, false);
-    });
-  }
-
-  for (const btn of loadPresetBtns) {
-    btn.addEventListener('click', () => {
-      const id = btn.getAttribute('data-load-preset');
-      if (id) selectStudioPreset(id, true);
-    });
-  }
-
-  for (const btn of patternPillBtns) {
-    btn.addEventListener('click', () => {
-      const id = btn.getAttribute('data-studio-pattern');
-      if (id) selectStudioPattern(id);
-    });
-  }
-
-  studioApplyAllInput?.addEventListener('change', (event) => {
-    applyPatternToAll = Boolean(event.target.checked);
-    syncStudioUI();
-    applyStudioState(true);
-  });
-
-  for (let i = 0; i < patternParamControls.length; i += 1) {
-    patternParamControls[i].input?.addEventListener('input', (event) => {
-      const next = [...patternParamsByPattern[studioPatternId]];
-      next[i] = parseFloat(event.target.value);
-      patternParamsByPattern[studioPatternId] = clampPatternParams(studioPatternId, next);
-      syncStudioUI();
-      applyStudioState(true);
-    });
-  }
-
-  studioResetPatternBtn?.addEventListener('click', () => {
-    patternParamsByPattern[studioPatternId] = getDefaultPatternParams(studioPatternId);
-    syncStudioUI();
-    applyStudioState(true);
-  });
-
-  studioRandomizeBtn?.addEventListener('click', () => {
-    const generated = generateHarmoniousPalette(undefined, studioPalette.colors.length);
-    studioPalette = {
-      ...studioPalette,
-      ...generated,
-    };
-    isCustomPalette = true;
-    syncStudioUI();
-    applyStudioState(true);
-  });
-
-  studioResetPresetBtn?.addEventListener('click', () => {
-    selectStudioPreset(studioPresetId, false);
-  });
-
-  studioCopyPaletteBtn?.addEventListener('click', async () => {
-    const payload = JSON.stringify(
-      {
-        preset: isCustomPalette ? 'custom' : studioPresetId,
-        pattern: studioPatternId,
-        patternParams: serializePatternParams(
-          studioPatternId,
-          patternParamsByPattern[studioPatternId],
-        ),
-        colors: studioPalette.colors,
-        highlight: studioPalette.colorHighlight,
-      },
-      null,
-      2,
-    );
-    try {
-      await navigator.clipboard?.writeText(payload);
-      if (studioCopyPaletteBtn) {
-        studioCopyPaletteBtn.textContent = 'Copied!';
-        window.clearTimeout(copyPaletteTimer);
-        copyPaletteTimer = window.setTimeout(() => {
-          studioCopyPaletteBtn.textContent = 'Copy Palette';
-        }, 1600);
-      }
-    } catch {
-      console.info('Studio palette:', payload);
-    }
-  });
-
-  // Pause automatically if user toggles OS reduced-motion preference
-  const handleReducedMotion = (event) => {
-    if (event.matches && isPlaying) {
-      isPlaying = false;
+  // Pause automatically if OS reduced-motion toggles ON
+  reducedMotionQuery.addEventListener?.('change', (event) => {
+    if (event.matches) {
+      studioPlaying = false;
       cancelScheduledLoop();
-      syncToolbarUI();
-      renderAll(simTime, true);
+      syncStudioUI();
+      renderActiveView(simTime, true);
     }
-  };
-  reducedMotionQuery.addEventListener?.('change', handleReducedMotion);
+  });
 
-  // Expose deterministic test/inspection controller on window for scripts
+  // Deterministic inspection/test hook
   window.__flutedShowcase = {
     themes: THEMES.map((t) => t.id),
     patterns: PATTERNS.map((p) => p.id),
+    navigate(hash) {
+      window.location.hash = hash;
+    },
     setTime(seconds) {
       isPinned = true;
-      isPlaying = false;
+      studioPlaying = false;
       cancelScheduledLoop();
       simTime = Number(seconds) || 0;
-      syncToolbarUI();
-      renderAll(simTime, true);
-    },
-    setRefraction(strength) {
-      glassSettings = clampGlassSettings({
-        ...glassSettings,
-        refraction: clampRefraction(Number(strength)),
-      });
-      syncToolbarUI();
-      applyOptics(true);
+      syncStudioUI();
+      renderActiveView(simTime, true);
     },
     setGlassSettings(partial) {
       glassSettings = clampGlassSettings({ ...glassSettings, ...(partial || {}) });
-      syncToolbarUI();
-      applyOptics(true);
+      syncStudioUI();
+      applyStudioToBanners(true);
     },
-    getGlassSettings() {
-      return { ...glassSettings };
-    },
-    setGlassEnabled(enabled) {
-      glassEnabled = Boolean(enabled);
-      syncToolbarUI();
-      applyOptics(true);
-    },
-    setPreviewCards(enabled) {
-      showPreviewCards = Boolean(enabled);
-      syncToolbarUI();
-      applyOptics(true);
-    },
-    setStudioPreset(presetId) {
-      selectStudioPreset(presetId, false);
-    },
-    setStudioPattern(patternId, applyAll = applyPatternToAll) {
-      applyPatternToAll = Boolean(applyAll);
+    setStudioPattern(patternId) {
       selectStudioPattern(patternId);
     },
     setStudioColors(colors, highlight) {
       if (Array.isArray(colors)) {
         updateStudioMultiColors(colors, highlight ?? studioPalette.colorHighlight);
-      } else if (colors && typeof colors === 'object') {
-        updateStudioMultiColors(
-          [
-            colors.colorLeft ?? studioPalette.colors[0],
-            colors.colorMid ?? studioPalette.colors[1],
-            colors.colorAccent ?? studioPalette.colors[2] ?? studioPalette.colorAccent,
-          ],
-          colors.colorHighlight ?? studioPalette.colorHighlight,
-        );
       }
     },
-    reorderStudioColors(fromIndex, toIndex) {
-      reorderStudioColors(fromIndex, toIndex, false);
-    },
     saveCurrentDesign() {
-      return saveCurrentDesign();
+      return saveCurrentAsNewDesign();
     },
     getSavedDesigns() {
       return savedDesigns.map((d) => ({ ...d }));
     },
-    setStudioPatternParams(params) {
-      patternParamsByPattern[studioPatternId] = clampPatternParams(studioPatternId, params);
-      syncStudioUI();
-      applyStudioState(true);
-    },
-    getPatternParams() {
-      return serializePatternParams(studioPatternId, patternParamsByPattern[studioPatternId]);
+    getPresetOverrides() {
+      return { ...presetOverrides };
     },
     getState() {
       return {
-        isPlaying,
-        speed,
-        refraction: glassSettings.refraction,
+        currentView,
+        editTarget: { ...editTarget },
+        studioPlaying,
+        studioSpeed,
         glassSettings: { ...glassSettings },
         glassEnabled,
-        controlsOpen,
-        simTime,
         showPreviewCards,
         studioPresetId,
         studioPatternId,
-        patternParams: serializePatternParams(
-          studioPatternId,
-          patternParamsByPattern[studioPatternId],
-        ),
         isCustomPalette,
-        applyPatternToAll,
-        bannerCount: banners.length,
+        simTime,
+        savedCount: savedDesigns.length,
+        modifiedPresetCount: Object.keys(presetOverrides).length,
+        activeBannerCount: getActiveBanners().length,
+        showcaseDriftRate: SHOWCASE_DRIFT_RATE,
+        engineStats: getSharedFlutedEngine().getStats(),
         isSoftwareGl,
       };
     },
   };
 
-  // Initial synchronous render & optional continuous loop
-  syncToolbarUI();
-  syncStudioUI();
-  renderSavedDesigns();
-  applyOptics(false);
-  applyStudioState(false);
-  renderAll(simTime, true);
-  if (isPlaying) {
-    startLoop();
-  }
+  // Boot initial route
+  syncRoute();
 
   window.addEventListener('beforeunload', () => {
     cancelScheduledLoop();
+    window.clearTimeout(toastTimer);
     window.clearTimeout(copyResetTimer);
     window.clearTimeout(copyPaletteTimer);
-    window.clearTimeout(saveBtnTimer);
-    for (const banner of banners) {
-      banner.dispose();
-    }
+    cardLensResizeObserver?.disconnect();
+    disposeShowcaseBanners();
+    disposeStudioBanners();
+    disposeSharedFlutedEngine();
   });
 }
 
 if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', initShowcase, { once: true });
+  document.addEventListener('DOMContentLoaded', initApp, { once: true });
 } else {
-  initShowcase();
+  initApp();
 }

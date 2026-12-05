@@ -234,9 +234,9 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
 
     float ph = u_phaseOffset * 6.2831;
     vec2 warp = vec2(
-      snoise(p * 0.68 + vec2(t * 0.13 + ph, 1.7)),
-      snoise(p * 0.68 + vec2(-t * 0.11 + 4.3, ph - 2.1))
-    ) * (0.24 * meshWarp);
+      snoise(p * 0.72 + vec2(t * 0.34 + ph, 1.7)),
+      snoise(p * 0.72 + vec2(-t * 0.28 + 4.3, ph - 2.1))
+    ) * (0.30 * meshWarp);
     vec2 q = p + warp;
 
     float n = clamp(floor(u_paletteCount + 0.5), 2.0, 8.0);
@@ -246,37 +246,42 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     vec3 colSum = vec3(0.0);
     float wSum = 0.0;
 
-    // One Lissajous-orbiting Gaussian color lobe per active color stop (2..8)
+    // Vivid Lissajous-orbiting Gaussian color lobes sweeping dynamically across the canvas
     for (int i = 0; i < 8; i++) {
       float fi = float(i);
       if (fi >= n) continue;
       float frac = fi / max(1.0, n - 1.0);
-      float baseX = mix(-1.26, 1.26, frac);
-      float baseY = (mod(fi, 2.0) < 0.5 ? 0.16 : -0.16);
-      float fx = 0.27 + 0.035 * fi;
-      float fy = 0.33 + 0.042 * fi;
+      float baseX = mix(-1.05, 1.05, frac);
+      float baseY = (mod(fi, 2.0) < 0.5 ? 0.18 : -0.18);
+      float fx = 0.62 + 0.09 * fi;
+      float fy = 0.74 + 0.11 * fi;
       vec2 center = vec2(
-        baseX + 0.36 * orbitReach * sin(t * fx + ph + fi * 1.45),
-        baseY + 0.20 * orbitReach * cos(t * fy + ph * 0.8 + fi * 1.15)
+        baseX + 0.62 * orbitReach * sin(t * fx + ph + fi * 1.55),
+        baseY + 0.34 * orbitReach * cos(t * fy + ph * 0.8 + fi * 1.25)
       );
-      float w = exp(-dot(q - center, q - center) * (1.18 * densityScale) * invSpread2);
+      float w = exp(-dot(q - center, q - center) * (2.15 * densityScale) * invSpread2);
       colSum += getPaletteColor(i) * w;
       wSum += w;
     }
 
-    // Subtle grounding lobe so transitions stay deep and velvety
-    vec2 cGround = vec2(-0.35 + 0.52 * orbitReach * sin(t * 0.23 + 3.1), -0.28 + 0.16 * orbitReach * cos(t * 0.31));
-    float wGround = exp(-dot(q - cGround, q - cGround) * 1.75 * invSpread2) * 0.42;
+    // Orbiting rich grounding lobe for sculptural depth and vivid hue contrast
+    vec2 cGround = vec2(-0.22 + 0.72 * orbitReach * sin(t * 0.54 + 3.1), -0.18 + 0.28 * orbitReach * cos(t * 0.66));
+    float wGround = exp(-dot(q - cGround, q - cGround) * 2.1 * invSpread2) * 0.68;
     colSum += mix(deepLeft, deepMid, 0.55) * wGround;
     wSum += wGround;
 
     vec3 col = colSum / max(0.001, wSum);
 
-    // Drifting luminous aurora curtain scaled by Wave White and Aurora Mist
-    vec2 cGlow = vec2(0.18 + 0.72 * orbitReach * sin(t * 0.26 + 0.6), 0.12 + 0.22 * orbitReach * cos(t * 0.35));
-    vec2 dGlow = (q - cGlow) * vec2(0.85, 1.35);
-    float mist = exp(-dot(dGlow, dGlow) * 1.85 * invSpread2);
-    col = mix(col, mix(u_colorHighlight, u_colorAccent, 0.24), clamp(mist * min(0.75, 0.52 * whiteAmt) * auroraMist, 0.0, 0.85));
+    // Zero-cost sweeping aurora silk ribbon & trough contrast so motion glides visibly behind glass
+    float curtainWave = 0.5 + 0.5 * sin(q.x * 2.3 + q.y * 1.4 - t * 1.15 + ph);
+    col = mix(col, mix(deepLeft, deepMid, uv.x), smoothstep(0.42, 0.04, curtainWave) * 0.30);
+
+    // Sweeping luminous aurora curtain scaled by Wave White and Aurora Mist
+    vec2 cGlow = vec2(0.10 + 0.85 * orbitReach * sin(t * 0.58 + 0.6), 0.08 + 0.30 * orbitReach * cos(t * 0.72));
+    vec2 dGlow = (q - cGlow) * vec2(0.95, 1.45);
+    float mist = exp(-dot(dGlow, dGlow) * 2.0 * invSpread2);
+    float ribbonSheen = smoothstep(0.58, 0.98, curtainWave) * 0.55;
+    col = mix(col, mix(u_colorHighlight, u_colorAccent, 0.22), clamp((mist * 0.78 + ribbonSheen) * min(0.85, 0.58 * whiteAmt) * auroraMist, 0.0, 0.88));
     return col;
   }
 
@@ -359,31 +364,31 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     float ph = u_phaseOffset * 6.2831;
     float whiteNorm = clamp(whiteAmt / 1.25, 0.0, 1.0);
 
-    vec2 centerA = vec2((-0.68 + 0.28 * sin(t * 0.32 + ph)) * haloSpread, (0.08 + 0.16 * cos(t * 0.41 + ph)) * (0.35 + 0.65 * haloSpread));
-    vec2 centerB = vec2((0.72 + 0.26 * cos(t * 0.28 + ph * 1.4)) * haloSpread, (-0.06 + 0.18 * sin(t * 0.37 + 1.6)) * (0.35 + 0.65 * haloSpread));
+    vec2 centerA = vec2((-0.46 + 0.38 * sin(t * 0.68 + ph)) * haloSpread, (0.08 + 0.22 * cos(t * 0.82 + ph)) * (0.35 + 0.65 * haloSpread));
+    vec2 centerB = vec2((0.48 + 0.36 * cos(t * 0.60 + ph * 1.4)) * haloSpread, (-0.08 + 0.22 * sin(t * 0.76 + 1.6)) * (0.35 + 0.65 * haloSpread));
 
-    float nWarp = snoise(p * 1.15 + vec2(t * 0.12, -t * 0.09)) * (0.10 * bloomWarp);
+    float nWarp = snoise(p * 1.15 + vec2(t * 0.26, -t * 0.20)) * (0.12 * bloomWarp);
     float dA = length((p - centerA) * vec2(0.86, 1.18)) + nWarp;
     float dB = length((p - centerB) * vec2(0.86, 1.18)) - nWarp * 0.8;
 
-    float ringA = 0.5 + 0.5 * sin(dA * (7.2 * ringScale) - t * 1.05);
-    float ringB = 0.5 + 0.5 * sin(dB * (6.4 * ringScale) - t * 0.88 + 1.5);
-    float haloA = exp(-dA * dA * 2.1);
-    float haloB = exp(-dB * dB * 1.9);
+    float ringA = 0.5 + 0.5 * sin(dA * (8.2 * ringScale) - t * 1.65);
+    float ringB = 0.5 + 0.5 * sin(dB * (7.2 * ringScale) - t * 1.42 + 1.5);
+    float haloA = exp(-dA * dA * 1.85);
+    float haloB = exp(-dB * dB * 1.75);
 
-    vec3 bloomA = samplePaletteCyclic(dA * (0.64 * ringScale) - t * 0.11, u_paletteCount, 0.04);
-    vec3 bloomB = samplePaletteCyclic(dB * (0.58 * ringScale) - t * 0.09 + 0.38, u_paletteCount, 0.04);
-    float mixWeight = clamp(haloB / max(0.001, haloA + haloB), 0.18, 0.82);
+    vec3 bloomA = samplePaletteCyclic(dA * (0.72 * ringScale) - t * 0.38, u_paletteCount, 0.06);
+    vec3 bloomB = samplePaletteCyclic(dB * (0.66 * ringScale) - t * 0.34 + 0.38, u_paletteCount, 0.06);
+    float mixWeight = clamp(haloB / max(0.001, haloA + haloB), 0.15, 0.85);
     vec3 col = mix(bloomA, bloomB, mixWeight);
-    col = mix(col, mix(col * 0.78 + u_creviceTint * 0.22, mix(deepLeft, deepMid, 0.5), 0.4), smoothstep(0.45, 0.05, ringA * 0.6 + ringB * 0.4) * 0.30);
+    col = mix(col, mix(col * 0.72 + u_creviceTint * 0.28, mix(deepLeft, deepMid, 0.55), 0.5), smoothstep(0.48, 0.05, ringA * 0.6 + ringB * 0.4) * 0.48);
 
     // Radiant concentric ring peaks & core glow scaled by Wave White and Core Glow
     float peak = max(
-      smoothstep(mix(0.84, 0.42, whiteNorm), 0.99, ringA) * (0.45 + 0.55 * haloA),
-      smoothstep(mix(0.84, 0.42, whiteNorm), 0.99, ringB) * (0.45 + 0.55 * haloB)
+      smoothstep(mix(0.80, 0.38, whiteNorm), 0.98, ringA) * (0.55 + 0.45 * haloA),
+      smoothstep(mix(0.80, 0.38, whiteNorm), 0.98, ringB) * (0.55 + 0.45 * haloB)
     );
-    float coreBloom = exp(-dA * dA * 5.2) * 0.65 + exp(-dB * dB * 4.8) * 0.75;
-    col = mix(col, mix(u_colorHighlight, u_colorAccent, 0.22), clamp((peak * 0.7 + coreBloom * 0.55) * min(1.2, whiteAmt) * coreGlow, 0.0, 0.85));
+    float coreBloom = exp(-dA * dA * 4.6) * 0.72 + exp(-dB * dB * 4.2) * 0.80;
+    col = mix(col, mix(u_colorHighlight, u_colorAccent, 0.20), clamp((peak * 0.82 + coreBloom * 0.58) * min(1.25, whiteAmt) * coreGlow, 0.0, 0.88));
     return col;
   }
 
@@ -455,35 +460,39 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     float whiteNorm = clamp(whiteAmt / 1.25, 0.0, 1.0);
     float n = clamp(floor(u_paletteCount + 0.5), 2.0, 8.0);
 
-    // Base sky tint from first stop
-    vec3 col = getPaletteColor(0);
-    float edgeBlur = mix(0.015, 0.14, clamp(softness / 2.0, 0.0, 1.0));
+    // Base sky tint from first stop with subtle moving upper tide
+    vec3 col = mix(getPaletteColor(0), deepLeft, (0.5 + 0.5 * sin(p.x * 1.4 - t * 0.55 + ph)) * 0.22);
+    float edgeBlur = mix(0.014, 0.13, clamp(softness / 2.0, 0.0, 1.0));
 
-    // Parallax-layered undulating horizon strata from top to bottom
+    // Parallax-layered undulating horizon strata rolling vividly across the glass
     for (int i = 1; i < 8; i++) {
       float fi = float(i);
       if (fi >= n) continue;
       float baseH = 1.0 - (fi / n);
-      float drift = t * (0.16 + 0.05 * fi) * (mod(fi, 2.0) < 0.5 ? 1.0 : -1.0);
-      float wave = (0.095 * sin(p.x * (1.55 * hCurve) + drift + fi * 1.7 + ph)
-        + 0.052 * snoise(vec2(p.x * (0.95 * hCurve) + drift * 0.4, fi * 2.1))) * duneHeight;
+      float drift = t * (0.58 + 0.18 * fi) * (mod(fi, 2.0) < 0.5 ? 1.0 : -1.0);
+      float swell = 0.045 * sin(t * 0.85 + fi * 1.9 + ph);
+      float wave = (0.155 * sin(p.x * (1.75 * hCurve) + drift + fi * 1.7 + ph)
+        + 0.075 * snoise(vec2(p.x * (1.05 * hCurve) + drift * 0.45, fi * 2.1))
+        + swell) * duneHeight;
       float horizonY = baseH + wave;
 
       float dist = horizonY - uv.y;
       float layerMask = smoothstep(-edgeBlur, edgeBlur, dist);
       vec3 layerCol = getPaletteColor(i);
-      vec3 shadedLayer = mix(layerCol, mix(layerCol * 0.82 + u_creviceTint * 0.18, deepMid, 0.35), clamp(dist * 1.4, 0.0, 0.45));
+      vec3 shadedLayer = mix(layerCol, mix(layerCol * 0.74 + u_creviceTint * 0.26, deepMid, 0.45), clamp(dist * 1.75, 0.0, 0.62));
       col = mix(col, shadedLayer, layerMask);
 
-      // Sunlit silk highlight crest right along each dune ridge
-      float ridge = exp(-pow(dist / max(0.016, edgeBlur * 0.72), 2.0));
-      col = mix(col, mix(u_colorHighlight, layerCol, 0.25), clamp(ridge * min(0.75, 0.46 * whiteAmt) * ridgeGlow, 0.0, 0.75));
+      // Crisp sunlit silk highlight crest rolling right along each dune ridge
+      float ridge = exp(-pow(dist / max(0.018, edgeBlur * 0.78), 2.0));
+      col = mix(col, mix(u_colorHighlight, layerCol, 0.18), clamp(ridge * min(0.85, 0.62 * whiteAmt) * ridgeGlow, 0.0, 0.84));
     }
     return col;
   }
 
   void main() {
-    vec2 p = (vUv - 0.5) * vec2(u_aspect, 1.0);
+    // Keep wide banners identical while preserving lush wave spread on square & portrait tiles
+    float waveAspect = max(u_aspect, 1.35);
+    vec2 p = (vUv - 0.5) * vec2(waveAspect, 1.0);
     float t = u_time;
     float whiteAmt = clamp(u_waveWhite, 0.0, 1.5);
 
@@ -543,6 +552,11 @@ export const FLUTED_GLASS_FRAGMENT_SHADER = /* glsl */ `
   uniform float u_frost;
   uniform float u_glassEnabled;
   uniform float u_cardLens;
+  uniform vec4 u_cardRect;
+  uniform float u_cardRadius;
+  uniform float u_neutralGlass;
+  uniform vec2 u_backdropUvScale;
+  uniform vec2 u_backdropUvHalfTexel;
 
   uniform vec3 u_colorAccent;
   uniform vec3 u_colorHighlight;
@@ -559,13 +573,17 @@ export const FLUTED_GLASS_FRAGMENT_SHADER = /* glsl */ `
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
   }
 
-  // Mirror-folded UV helper to guarantee clean bright sampling at outer borders under heavy refraction
+  // Mirror-folded UV helper scaled cleanly into the active Pass 1 sub-rect with half-texel clamping
   vec2 mirrorUv(vec2 uv) {
     vec2 m = mod(abs(uv), 2.0);
-    return vec2(
+    vec2 folded = vec2(
       m.x > 1.0 ? 2.0 - m.x : m.x,
       m.y > 1.0 ? 2.0 - m.y : m.y
     );
+    vec2 scaled = folded * u_backdropUvScale;
+    vec2 lo = u_backdropUvHalfTexel;
+    vec2 hi = max(lo, u_backdropUvScale - u_backdropUvHalfTexel);
+    return clamp(scaled, lo, hi);
   }
 
   // Sample Pass 1 continuous color canvas with subtle frosted-glass transmission along the flute axis
@@ -668,7 +686,7 @@ export const FLUTED_GLASS_FRAGMENT_SHADER = /* glsl */ `
   void main() {
     // Bypass directly to raw Pass 1 continuous animated canvas when Glass Overlay is toggled OFF
     if (u_glassEnabled < 0.5) {
-      gl_FragColor = texture2D(u_backdropTex, vUv);
+      gl_FragColor = texture2D(u_backdropTex, mirrorUv(vUv));
       return;
     }
 
@@ -683,10 +701,23 @@ export const FLUTED_GLASS_FRAGMENT_SHADER = /* glsl */ `
     // ------------------------------------------------------------------
     // Stage 1: Glass Pattern Layout (0:C-Curve, 1:S-Curve, 2:Straight, 3:Chevron, 4:Waffle, 5:Concentric)
     // ------------------------------------------------------------------
-    float cardBox = sdRoundedBox(p - vec2(0.0, -0.09), vec2(0.56, 0.38), 0.075);
-    float cardBezel = exp(-pow(cardBox / 0.045, 2.0)) * u_cardLens * clamp(refractAmt, 0.3, 1.5);
-    vec2 cardGrad = normalize(p - vec2(0.0, -0.09) + vec2(0.0001));
-    vec2 cardWarpP = cardGrad * cardBezel * 0.045;
+    float cardBezel = 0.0;
+    vec2 cardGrad = vec2(0.0);
+    vec2 cardWarpP = vec2(0.0);
+    if (u_cardLens > 0.5) {
+      vec2 qCard = p - u_cardRect.xy;
+      float cardBox = sdRoundedBox(qCard, u_cardRect.zw, u_cardRadius);
+      float eps = 0.004;
+      vec2 gradRaw = vec2(
+        sdRoundedBox(qCard + vec2(eps, 0.0), u_cardRect.zw, u_cardRadius) -
+          sdRoundedBox(qCard - vec2(eps, 0.0), u_cardRect.zw, u_cardRadius),
+        sdRoundedBox(qCard + vec2(0.0, eps), u_cardRect.zw, u_cardRadius) -
+          sdRoundedBox(qCard - vec2(0.0, eps), u_cardRect.zw, u_cardRadius)
+      );
+      cardGrad = normalize(gradRaw + vec2(0.0001));
+      cardBezel = exp(-pow(cardBox / 0.032, 2.0)) * clamp(refractAmt, 0.35, 1.5);
+      cardWarpP = cardGrad * cardBezel * 0.036;
+    }
 
     vec2 pGlass = p - cardWarpP;
 
@@ -844,19 +875,24 @@ export const FLUTED_GLASS_FRAGMENT_SHADER = /* glsl */ `
     // Subtle internal glass magnification clarity at the rib center vs slight optical richness at edges
     float edgeDispMask = clamp(leftBevelCurve * 0.95 + rightBevelCurve * 0.85 + cardBezel * 0.85, 0.0, 1.0);
 
+    // Neutral glass diagnostics mode (used in Studio's middle Glass Optics preview)
+    vec3 highlightCol = mix(u_colorHighlight, vec3(1.0), u_neutralGlass);
+    vec3 accentCol = mix(u_colorAccent, vec3(0.88, 0.91, 0.96), u_neutralGlass);
+    vec3 creviceCol = mix(u_creviceTint, vec3(0.46, 0.51, 0.60), u_neutralGlass);
+
     // Luminous pastel prismatic dispersion shimmer along steep refractive bevels
     vec3 prismTint = vec3(
       0.5 + 0.5 * sin(t * 6.2831 + 0.3 + fluteId * 0.7),
       0.5 + 0.5 * sin(t * 6.2831 + 2.4 + fluteId * 0.7),
       0.5 + 0.5 * sin(t * 6.2831 + 4.5 + fluteId * 0.7)
     );
-    refractedCol = mix(refractedCol, mix(u_colorHighlight, prismTint, 0.38), edgeDispMask * 0.16 * min(refractAmt, 2.0) * min(hlAmt, 1.4));
+    refractedCol = mix(refractedCol, mix(highlightCol, prismTint, mix(0.38, 0.52, u_neutralGlass)), edgeDispMask * 0.16 * min(refractAmt, 2.0) * min(hlAmt, 1.4));
 
     // Optical lens caustics: curved cylindrical glass concentrates transmitted light internally
     float causticPrimary = exp(-pow((t - 0.24) / 0.10, 2.0));
     float causticSecondary = exp(-pow((t - 0.78) / 0.06, 2.0));
     float causticEnergy = clamp((causticPrimary * 0.16 + causticSecondary * 0.10) * clamp(refractAmt, 0.0, 2.2) * hlAmt * seam, 0.0, 0.75);
-    refractedCol = mix(refractedCol, u_colorHighlight, causticEnergy);
+    refractedCol = mix(refractedCol, highlightCol, causticEnergy * mix(1.0, 0.72, u_neutralGlass));
 
     // ------------------------------------------------------------------
     // Stage 4: Glass Surface Reflections, Schlick Fresnel & Right-Center Softbox Wash
@@ -890,21 +926,21 @@ export const FLUTED_GLASS_FRAGMENT_SHADER = /* glsl */ `
       0.0,
       1.0
     );
-    litCol = mix(litCol, u_colorHighlight, reflectionAmt * 0.76);
+    litCol = mix(litCol, highlightCol, reflectionAmt * mix(0.76, 0.68, u_neutralGlass));
 
     // Optional Preview UI Card perimeter bezel rim highlight
-    litCol = mix(litCol, u_colorHighlight, clamp(cardBezel * 0.34, 0.0, 0.85));
+    litCol = mix(litCol, highlightCol, clamp(cardBezel * 0.34, 0.0, 0.85));
 
-    // Controllable right-center overhead studio glass reflection wash
+    // Controllable right-center overhead studio glass reflection wash (suppressed in neutral glass diagnostic mode)
     float xDiagWash = vUv.x - (vUv.y - 0.5) * 0.22;
     float washDist = (xDiagWash - u_washCenter) / u_washWidth;
-    float wash = exp(-washDist * washDist);
-    vec3 washReflect = mix(u_colorHighlight, u_colorAccent, 0.26);
+    float wash = exp(-washDist * washDist) * (1.0 - u_neutralGlass);
+    vec3 washReflect = mix(highlightCol, accentCol, 0.26);
     litCol = mix(litCol, washReflect, wash * u_washStrength * clamp(0.32 * hlAmt, 0.0, 0.72));
 
     // Controllable pastel-tinted glass edge thickness at the physical spline join
-    vec3 glassEdgeTint = mix(refractedCol * 0.70 + u_creviceTint * 0.30, u_creviceTint, 0.42);
-    vec3 washAwareEdge = mix(glassEdgeTint, mix(u_creviceTint, u_colorHighlight, 0.60), wash * 0.58 * min(hlAmt, 1.2));
+    vec3 glassEdgeTint = mix(refractedCol * 0.70 + creviceCol * 0.30, creviceCol, 0.42);
+    vec3 washAwareEdge = mix(glassEdgeTint, mix(creviceCol, highlightCol, 0.60), wash * 0.58 * min(hlAmt, 1.2));
     float seamFloor = clamp(1.0 - 0.54 * divAmt, 0.12, 1.0);
     float aoFloor = clamp(1.0 - 0.18 * divAmt, 0.62, 1.0);
     float seamMix = mix(seamFloor, 1.0, seam);
@@ -913,7 +949,7 @@ export const FLUTED_GLASS_FRAGMENT_SHADER = /* glsl */ `
 
     // Crisp hairline specular glass catch right along the inner overlap edge
     float glassEdgeCatch = exp(-pow((t - 0.062) / 0.017, 2.0)) * clamp(refractAmt, 0.25, 2.0) * min(divAmt, 1.8);
-    litCol = mix(litCol, u_colorHighlight, clamp(glassEdgeCatch * 0.54 * max(0.45, hlAmt), 0.0, 0.92));
+    litCol = mix(litCol, highlightCol, clamp(glassEdgeCatch * 0.54 * max(0.45, hlAmt), 0.0, 0.92));
 
     // ------------------------------------------------------------------
     // Stage 5: Anti-Banding Interleaved Gradient Noise Dithering

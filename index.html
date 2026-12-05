@@ -3,774 +3,487 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Fluted Glass Shader Showcase</title>
+    <title>Fluted Glass — Optical Shader Showcase &amp; Studio</title>
     <meta
       name="description"
-      content="Interactive Three.js custom GLSL fluted glass shader studio with 24 glass combinations, 8 animated color patterns, custom multi-color palettes, and saved designs."
+      content="Curated Three.js GLSL fluted glass exhibition and interactive optical shader studio featuring 12 live studies, 8 procedural color waves, 6 glass layouts, and 4 optical profiles."
     />
-    <meta property="og:title" content="Fluted Glass Shader Showcase" />
+    <meta property="og:title" content="Fluted Glass — Optical Shader Showcase &amp; Studio" />
     <meta
       property="og:description"
-      content="Interactive Three.js custom GLSL fluted glass shader studio with 24 glass combinations, 8 animated color patterns, custom multi-color palettes, and saved designs."
+      content="Curated Three.js GLSL fluted glass exhibition and interactive optical shader studio."
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
   </head>
   <body>
     <header class="topbar" role="banner">
       <div class="topbar-inner">
-        <div class="brand-lockup">
-          <h1 class="brand-title">Fluted Glass</h1>
-          <span class="brand-sep" aria-hidden="true">/</span>
-          <span class="brand-meta">Three.js GLSL Study</span>
+        <div class="topbar-left">
+          <a id="brand-home-link" href="#/" class="brand-lockup" aria-label="Fluted Glass Home">
+            <span class="brand-mark" aria-hidden="true"></span>
+            <span class="brand-title">Fluted Glass</span>
+            <span class="brand-sep" aria-hidden="true">/</span>
+            <span id="brand-meta" class="brand-meta">Optical Shader Showcase</span>
+          </a>
+          <span id="studio-context-sep" class="brand-sep" aria-hidden="true" hidden>·</span>
+          <span id="studio-context-text" class="studio-context-text" hidden>New Study</span>
         </div>
 
-        <div class="controls-bar" role="toolbar" aria-label="Banner playback and preview controls">
-          <button
-            id="toggle-play"
-            type="button"
-            class="control-btn control-btn--primary"
-            aria-pressed="false"
-            aria-label="Pause banner animation"
-          >
-            <svg class="btn-icon" id="icon-pause" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-              <rect x="3" y="2.5" width="3.5" height="11" rx="1" />
-              <rect x="9.5" y="2.5" width="3.5" height="11" rx="1" />
+        <!-- Main Showcase Top-Right Action (single clean button, zero clutter) -->
+        <div id="topbar-showcase-actions" class="topbar-actions">
+          <a id="open-studio-btn" href="#/studio" class="btn btn--primary">
+            <svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" stroke-linecap="round" />
+              <circle cx="5.5" cy="4.5" r="1.4" fill="currentColor" stroke="none" />
+              <circle cx="10.5" cy="8" r="1.4" fill="currentColor" stroke="none" />
+              <circle cx="6.5" cy="11.5" r="1.4" fill="currentColor" stroke="none" />
             </svg>
-            <svg class="btn-icon is-hidden" id="icon-play" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-              <path d="M4 2.75a.75.75 0 0 1 1.14-.64l8.25 5.25a.75.75 0 0 1 0 1.28l-8.25 5.25A.75.75 0 0 1 4 13.25V2.75Z" />
-            </svg>
-            <span id="toggle-play-label">Pause</span>
-          </button>
-
-          <div class="speed-control">
-            <label for="speed-slider" class="control-label">Speed</label>
-            <input
-              id="speed-slider"
-              type="range"
-              min="0.25"
-              max="2"
-              step="0.05"
-              value="1"
-              aria-label="Motion speed multiplier"
-            />
-            <output id="speed-value" for="speed-slider" class="speed-readout">1.00×</output>
-          </div>
-
-          <div class="speed-control" id="refraction-control">
-            <label for="refraction-slider" class="control-label">Refraction</label>
-            <input
-              id="refraction-slider"
-              type="range"
-              min="0"
-              max="4"
-              step="0.05"
-              value="1.6"
-              aria-label="Liquid glass refraction strength"
-            />
-            <output id="refraction-value" for="refraction-slider" class="speed-readout">1.60×</output>
-          </div>
-
-          <button
-            id="toggle-glass"
-            type="button"
-            class="control-btn"
-            aria-pressed="true"
-            aria-label="Toggle fluted glass spline overlay"
-          >
-            Glass Overlay
-          </button>
-
-          <button
-            id="toggle-controls"
-            type="button"
-            class="control-btn"
-            aria-expanded="true"
-            aria-pressed="true"
-            aria-controls="glass-drawer"
-            aria-label="Toggle advanced glass controls"
-          >
-            Glass Controls
-          </button>
-
-          <button
-            id="toggle-card"
-            type="button"
-            class="control-btn"
-            aria-pressed="false"
-            aria-label="Toggle Preview UI Card overlay"
-          >
-            Preview UI Card
-          </button>
+            <span>Open Studio</span>
+          </a>
         </div>
-      </div>
 
-      <div id="glass-drawer" class="glass-drawer" role="region" aria-label="Fluted glass optical controls">
-        <div class="glass-drawer-inner">
-          <div class="glass-drawer-main">
-            <div class="glass-mode-rows">
-              <div class="glass-mode-row">
-                <span class="studio-row-label">Glass Pattern</span>
-                <div class="glass-mode-bar">
-                  <div class="studio-pills" role="group" aria-label="Glass spline patterns">
-                    <button type="button" class="glass-pill" data-glass-pattern="c_curve" aria-pressed="true">C-Curve</button>
-                    <button type="button" class="glass-pill" data-glass-pattern="s_curve" aria-pressed="false">S-Curve</button>
-                    <button type="button" class="glass-pill" data-glass-pattern="straight" aria-pressed="false">Straight</button>
-                    <button type="button" class="glass-pill" data-glass-pattern="chevron" aria-pressed="false">Chevron</button>
-                    <button type="button" class="glass-pill" data-glass-pattern="waffle_grid" aria-pressed="false">Waffle Grid</button>
-                    <button type="button" class="glass-pill" data-glass-pattern="concentric_ripples" aria-pressed="false">Concentric</button>
-                  </div>
-                  <div class="speed-control glass-shape-control" id="pattern-shape-control">
-                    <label id="pattern-shape-label" for="pattern-shape-slider" class="control-label">Bow Balance</label>
-                    <input
-                      id="pattern-shape-slider"
-                      type="range"
-                      min="0.2"
-                      max="2.5"
-                      step="0.05"
-                      value="1"
-                      aria-label="Glass pattern shape"
-                    />
-                    <output id="pattern-shape-value" for="pattern-shape-slider" class="speed-readout">1.00×</output>
-                  </div>
-                </div>
-              </div>
+        <!-- Studio Top-Right Save & Navigation Bar -->
+        <div id="topbar-studio-actions" class="topbar-actions topbar-actions--studio" hidden>
+          <a id="back-showcase-btn" href="#/" class="btn btn--ghost">
+            <svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+              <path d="M10 3.5 5.5 8l4.5 4.5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>Showcase</span>
+          </a>
 
-              <div class="glass-mode-row">
-                <span class="studio-row-label">Glass Type</span>
-                <div class="studio-pills" role="group" aria-label="Glass cross-section optical profiles">
-                  <button type="button" class="glass-pill" data-glass-type="reeded_convex" aria-pressed="true">Reeded Convex</button>
-                  <button type="button" class="glass-pill" data-glass-type="concave_fluted" aria-pressed="false">Concave Fluted</button>
-                  <button type="button" class="glass-pill" data-glass-type="faceted_prism" aria-pressed="false">Faceted Prism</button>
-                  <button type="button" class="glass-pill" data-glass-type="soft_pillow" aria-pressed="false">Soft Pillow</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="drawer-grid">
-            <div class="drawer-control">
-              <div class="drawer-control-head">
-                <label for="rib-curve-slider" class="control-label">Rib Curve</label>
-                <output id="rib-curve-value" for="rib-curve-slider" class="speed-readout">1.30×</output>
-              </div>
-              <input id="rib-curve-slider" class="drawer-slider" type="range" min="0.5" max="2.5" step="0.05" value="1.3" />
-            </div>
-
-            <div class="drawer-control">
-              <div class="drawer-control-head">
-                <label for="divisions-slider" class="control-label">Divisions</label>
-                <output id="divisions-value" for="divisions-slider" class="speed-readout">1.20×</output>
-              </div>
-              <input id="divisions-slider" class="drawer-slider" type="range" min="0" max="2" step="0.05" value="1.2" />
-            </div>
-
-            <div class="drawer-control">
-              <div class="drawer-control-head">
-                <label for="flutes-slider" class="control-label">Flute Count</label>
-                <output id="flutes-value" for="flutes-slider" class="speed-readout">12 ribs</output>
-              </div>
-              <input id="flutes-slider" class="drawer-slider" type="range" min="6" max="22" step="1" value="12" />
-            </div>
-
-            <div class="drawer-control">
-              <div class="drawer-control-head">
-                <label for="angle-slider" class="control-label">Angle</label>
-                <output id="angle-value" for="angle-slider" class="speed-readout">26.5°</output>
-              </div>
-              <input id="angle-slider" class="drawer-slider" type="range" min="-45" max="45" step="0.5" value="26.5" />
-            </div>
-
-            <div class="drawer-control" id="curvature-control">
-              <div class="drawer-control-head">
-                <label id="curvature-label" for="curvature-slider" class="control-label">Sweep Bend</label>
-                <output id="curvature-value" for="curvature-slider" class="speed-readout">0.21</output>
-              </div>
-              <input id="curvature-slider" class="drawer-slider" type="range" min="0" max="0.45" step="0.01" value="0.21" />
-            </div>
-
-            <div class="drawer-control">
-              <div class="drawer-control-head">
-                <label for="highlights-slider" class="control-label">Highlights</label>
-                <output id="highlights-value" for="highlights-slider" class="speed-readout">1.15×</output>
-              </div>
-              <input id="highlights-slider" class="drawer-slider" type="range" min="0" max="2" step="0.05" value="1.15" />
-            </div>
-
-            <div class="drawer-control">
-              <div class="drawer-control-head">
-                <label for="wave-white-slider" class="control-label">Wave White</label>
-                <output id="wave-white-value" for="wave-white-slider" class="speed-readout">0.70×</output>
-              </div>
-              <input id="wave-white-slider" class="drawer-slider" type="range" min="0" max="1.5" step="0.05" value="0.7" />
-            </div>
-
-            <div class="drawer-control">
-              <div class="drawer-control-head">
-                <label for="frost-slider" class="control-label">Frost Blur</label>
-                <output id="frost-value" for="frost-slider" class="speed-readout">1.00×</output>
-              </div>
-              <input id="frost-slider" class="drawer-slider" type="range" min="0" max="2.5" step="0.05" value="1" />
-            </div>
-            </div>
-          </div>
-
-          <div class="drawer-actions">
-            <button id="reset-glass" type="button" class="control-btn control-btn--compact">Reset Glass</button>
-            <button id="copy-glass" type="button" class="control-btn control-btn--compact">Copy Settings</button>
+          <div class="studio-save-bar">
+            <input
+              id="studio-save-name"
+              class="save-name-input"
+              type="text"
+              maxlength="48"
+              placeholder="Name your design…"
+              aria-label="Design name"
+            />
+            <button id="studio-update-btn" type="button" class="btn btn--primary" hidden>Update Preset</button>
+            <button id="studio-save-new-btn" type="button" class="btn btn--primary">Save to Showcase</button>
+            <button id="studio-restore-preset-btn" type="button" class="btn btn--subtle" hidden>Restore Default</button>
+            <button id="studio-delete-design-btn" type="button" class="btn btn--danger" hidden>Delete</button>
           </div>
         </div>
       </div>
     </header>
 
+    <!-- ================================================================ -->
+    <!-- PAGE 1: MAIN SHOWCASE (Control-free architectural gallery)       -->
+    <!-- ================================================================ -->
+    <main id="showcase-view" class="showcase-page" data-view="showcase">
+      <section class="showcase-hero" aria-label="Exhibition introduction">
+        <p class="hero-kicker">THREE.JS GLSL EXHIBITION</p>
+        <h1 class="hero-heading">Curated Studies in Refracted Light</h1>
+      </section>
+
+      <!-- Saved Banners appear here, on top of the built-in preset showcase -->
+      <section id="saved-showcase-section" class="gallery-section" aria-labelledby="title-saved-showcase" hidden>
+        <div class="gallery-section-head">
+          <div class="gallery-section-title-group">
+            <h2 id="title-saved-showcase" class="gallery-section-title">Saved Creations</h2>
+            <span id="saved-showcase-count" class="section-count-pill">0</span>
+          </div>
+          <span class="gallery-section-hint">Click any banner to edit in Studio</span>
+        </div>
+        <div id="saved-showcase-grid" class="saved-showcase-grid"></div>
+      </section>
+
+      <!-- Curated Presets Bento Showcase -->
+      <section id="presets-showcase-section" class="gallery-section" aria-labelledby="title-presets-showcase">
+        <div class="gallery-section-head">
+          <div class="gallery-section-title-group">
+            <h2 id="title-presets-showcase" class="gallery-section-title">Curated Collection</h2>
+            <span id="presets-showcase-count" class="section-count-pill">12</span>
+          </div>
+          <span class="gallery-section-hint">8 color waves · 6 glass geometries · 4 optical profiles</span>
+        </div>
+        <div id="presets-bento-grid" class="bento-grid"></div>
+      </section>
+    </main>
+
+    <!-- ================================================================ -->
+    <!-- PAGE 2: STUDIO WORKBENCH (Left Controls · Right 3-Stage Output)  -->
+    <!-- ================================================================ -->
     <main
-      id="showcase"
-      class="showcase"
+      id="studio-view"
+      class="studio-page"
+      data-view="studio"
       data-playing="true"
       data-speed="1.00"
       data-refraction="1.60"
       data-glass-overlay="true"
       data-preview-cards="false"
+      hidden
     >
-      <section id="studio-section" class="banner-section studio-section" aria-labelledby="title-studio">
-        <div class="banner-meta-row studio-header-row">
-          <div class="studio-title-group">
-            <h2 id="title-studio" class="banner-title">Color &amp; Pattern Studio</h2>
-            <span id="studio-status-badge" class="studio-badge">Preset: Cyber Violet</span>
-          </div>
-          <div class="studio-header-actions">
-            <div class="save-design-group">
-              <input
-                id="studio-save-name"
-                class="save-name-input"
-                type="text"
-                maxlength="48"
-                placeholder="Name this design…"
-                aria-label="Design name to save"
-              />
-              <button id="studio-save-btn" type="button" class="control-btn control-btn--primary control-btn--compact">Save Design</button>
-            </div>
-            <button id="studio-randomize" type="button" class="control-btn control-btn--compact">Randomize</button>
-            <button id="studio-reset-pattern" type="button" class="control-btn control-btn--compact">Reset Pattern</button>
-            <button id="studio-reset-preset" type="button" class="control-btn control-btn--compact">Reset Preset</button>
-            <button id="studio-copy-palette" type="button" class="control-btn control-btn--compact">Copy Palette</button>
-          </div>
-        </div>
-
-        <div class="studio-panel" role="region" aria-label="Color pattern and custom palette controls">
-          <div class="studio-row">
-            <span class="studio-row-label">Presets</span>
-            <div class="studio-pills" role="group" aria-label="Color presets">
-              <button type="button" class="preset-pill" data-studio-preset="cyber_violet" aria-pressed="true">
-                <span class="pill-dots" aria-hidden="true">
-                  <span style="background:#7B64FA"></span><span style="background:#7D74FF"></span><span style="background:#A6EEFF"></span>
-                </span>
-                Cyber Violet
-              </button>
-              <button type="button" class="preset-pill" data-studio-preset="rose_pearl" aria-pressed="false">
-                <span class="pill-dots" aria-hidden="true">
-                  <span style="background:#9A88FA"></span><span style="background:#F46FA4"></span><span style="background:#F6D2EC"></span>
-                </span>
-                Rose Pearl
-              </button>
-              <button type="button" class="preset-pill" data-studio-preset="solar_peach" aria-pressed="false">
-                <span class="pill-dots" aria-hidden="true">
-                  <span style="background:#FAD04E"></span><span style="background:#F0776A"></span><span style="background:#FCB474"></span>
-                </span>
-                Solar Peach
-              </button>
-              <button type="button" class="preset-pill" data-studio-preset="mint_sky" aria-pressed="false">
-                <span class="pill-dots" aria-hidden="true">
-                  <span style="background:#76E0B2"></span><span style="background:#5A95F6"></span><span style="background:#C4F7EA"></span>
-                </span>
-                Mint Sky
-              </button>
-              <button type="button" class="preset-pill" data-studio-preset="sunset_orchid" aria-pressed="false">
-                <span class="pill-dots" aria-hidden="true">
-                  <span style="background:#D664F0"></span><span style="background:#FF856E"></span><span style="background:#FCD0E8"></span>
-                </span>
-                Sunset Orchid
-              </button>
-              <button type="button" class="preset-pill" data-studio-preset="cobalt_glacier" aria-pressed="false">
-                <span class="pill-dots" aria-hidden="true">
-                  <span style="background:#4C74F8"></span><span style="background:#38B2F6"></span><span style="background:#B8ECFF"></span>
-                </span>
-                Cobalt Glacier
-              </button>
-              <button type="button" class="preset-pill" data-studio-preset="matcha_lime" aria-pressed="false">
-                <span class="pill-dots" aria-hidden="true">
-                  <span style="background:#AEE65E"></span><span style="background:#5CD69C"></span><span style="background:#EBF8B8"></span>
-                </span>
-                Matcha Lime
-              </button>
-              <button type="button" class="preset-pill" data-studio-preset="lagoon_iris" aria-pressed="false">
-                <span class="pill-dots" aria-hidden="true">
-                  <span style="background:#42D4DA"></span><span style="background:#7B7EF8"></span><span style="background:#BEF6F8"></span>
-                </span>
-                Lagoon Iris
-              </button>
-            </div>
+      <div class="studio-workbench">
+        <!-- LEFT HALF: Cleanly separated Color Wave & Glass Optics Controls -->
+        <aside class="studio-controls-pane" aria-label="Shader generator controls">
+          <div class="controls-tabs" role="tablist" aria-label="Control categories">
+            <button type="button" class="controls-tab" role="tab" data-control-tab="all" aria-selected="true">All Controls</button>
+            <button type="button" class="controls-tab" role="tab" data-control-tab="wave" aria-selected="false">01 · Color Wave</button>
+            <button type="button" class="controls-tab" role="tab" data-control-tab="glass" aria-selected="false">02 · Glass Optics</button>
           </div>
 
-          <div class="studio-row studio-row--pattern">
-            <span class="studio-row-label">Pattern</span>
-            <div class="studio-pattern-bar">
-              <div class="studio-pills" role="group" aria-label="Animated color patterns">
-                <button type="button" class="pattern-pill" data-studio-pattern="silk_waves" aria-pressed="true">Silk Waves</button>
-                <button type="button" class="pattern-pill" data-studio-pattern="aurora_mesh" aria-pressed="false">Aurora Mesh</button>
-                <button type="button" class="pattern-pill" data-studio-pattern="liquid_marble" aria-pressed="false">Liquid Marble</button>
-                <button type="button" class="pattern-pill" data-studio-pattern="prismatic_stripes" aria-pressed="false">Prismatic Stripes</button>
-                <button type="button" class="pattern-pill" data-studio-pattern="radial_bloom" aria-pressed="false">Radial Bloom</button>
-                <button type="button" class="pattern-pill" data-studio-pattern="solar_caustics" aria-pressed="false">Solar Caustics</button>
-                <button type="button" class="pattern-pill" data-studio-pattern="spiral_vortex" aria-pressed="false">Spiral Vortex</button>
-                <button type="button" class="pattern-pill" data-studio-pattern="chromatic_dunes" aria-pressed="false">Chromatic Dunes</button>
-              </div>
-              <label class="apply-all-toggle" for="studio-apply-all">
-                <input id="studio-apply-all" type="checkbox" />
-                <span>Apply pattern to all</span>
-              </label>
-            </div>
-          </div>
-
-          <div class="studio-row studio-row--params">
-            <span class="studio-row-label">Tune</span>
-            <div class="studio-params-grid" role="group" aria-label="Pattern-specific procedural controls">
-              <div class="drawer-control">
-                <div class="drawer-control-head">
-                  <label id="pattern-param-0-label" for="pattern-param-0" class="control-label">Wave Scale</label>
-                  <output id="pattern-param-0-value" for="pattern-param-0" class="speed-readout">1.00×</output>
-                </div>
-                <input id="pattern-param-0" class="drawer-slider" type="range" min="0.35" max="2.2" step="0.05" value="1" />
-              </div>
-
-              <div class="drawer-control">
-                <div class="drawer-control-head">
-                  <label id="pattern-param-1-label" for="pattern-param-1" class="control-label">Flow Warp</label>
-                  <output id="pattern-param-1-value" for="pattern-param-1" class="speed-readout">1.00×</output>
-                </div>
-                <input id="pattern-param-1" class="drawer-slider" type="range" min="0" max="2.2" step="0.05" value="1" />
-              </div>
-
-              <div class="drawer-control">
-                <div class="drawer-control-head">
-                  <label id="pattern-param-2-label" for="pattern-param-2" class="control-label">Wave Contrast</label>
-                  <output id="pattern-param-2-value" for="pattern-param-2" class="speed-readout">1.00×</output>
-                </div>
-                <input id="pattern-param-2" class="drawer-slider" type="range" min="0.2" max="2" step="0.05" value="1" />
-              </div>
-
-              <div class="drawer-control">
-                <div class="drawer-control-head">
-                  <label id="pattern-param-3-label" for="pattern-param-3" class="control-label">Ribbon Sweep</label>
-                  <output id="pattern-param-3-value" for="pattern-param-3" class="speed-readout">1.00×</output>
-                </div>
-                <input id="pattern-param-3" class="drawer-slider" type="range" min="0" max="2.2" step="0.05" value="1" />
-              </div>
-            </div>
-          </div>
-
-          <div class="studio-row studio-row--colors">
-            <span class="studio-row-label">Colors</span>
-            <div id="studio-colors-list" class="studio-colors-grid" role="group" aria-label="Custom palette color stops and hex inputs"></div>
-          </div>
-        </div>
-
-        <div
-          id="studio-banner-frame"
-          class="banner-frame banner-frame--cyber-violet"
-          data-testid="banner-studio"
-          data-theme="studio"
-        >
-          <div class="banner-canvas-host" data-canvas-host="studio"></div>
-          <div class="preview-overlay" aria-hidden="true">
-            <div class="ui-card ui-card--assistants">
-              <div class="ui-section-heading">Custom Shader Studio</div>
-              <div class="assistant-row">
+          <!-- SECTION 01: COLOR WAVE (Pass 1) -->
+          <section id="controls-color-wave" class="control-card" aria-labelledby="heading-color-wave">
+            <div class="control-card-head">
+              <div class="control-card-title-wrap">
+                <span class="section-step">01</span>
                 <div>
-                  <div class="assistant-name">Active Pattern</div>
-                  <div id="studio-card-pattern" class="assistant-desc">Silk Waves</div>
+                  <h2 id="heading-color-wave" class="control-card-title">Color Wave</h2>
+                  <p class="control-card-desc">Pass 1 procedural backdrop palette, pattern &amp; motion</p>
                 </div>
-                <span id="studio-card-preset" class="status-pill">Cyber Violet</span>
               </div>
-              <div class="assistant-row">
-                <div>
-                  <div class="assistant-name">Palette Swatches</div>
-                  <div class="assistant-desc">Live 4-stop GLSL uniforms</div>
-                </div>
-                <span class="status-pill status-pill--live">Live</span>
+              <div class="control-card-head-actions">
+                <button id="studio-randomize" type="button" class="btn btn--xs">Randomize</button>
+                <button id="studio-copy-palette" type="button" class="btn btn--xs">Copy Palette</button>
+                <button id="studio-reset-wave" type="button" class="btn btn--xs">Reset</button>
               </div>
             </div>
-          </div>
-        </div>
-      </section>
 
-      <section id="saved-designs-section" class="saved-designs-section" aria-labelledby="title-saved-designs" hidden>
-        <div class="gallery-divider saved-designs-header">
-          <div class="studio-title-group">
-            <h2 id="title-saved-designs" class="gallery-divider-title">Saved Designs</h2>
-            <span id="saved-designs-count" class="studio-badge">0 saved</span>
-          </div>
-          <button id="saved-designs-clear" type="button" class="load-studio-btn">Clear All</button>
-        </div>
-        <div id="saved-designs-grid" class="saved-designs-grid"></div>
-      </section>
-
-      <div class="gallery-divider" role="heading" aria-level="2">
-        <span class="gallery-divider-title">Built-in Presets</span>
-        <span class="gallery-divider-meta">8 curated studio palettes — click “Load in Studio” to customize</span>
-      </div>
-
-      <section class="banner-section" data-theme-id="cyber_violet" aria-labelledby="title-cyber_violet">
-        <div class="banner-meta-row">
-          <h2 id="title-cyber_violet" class="banner-title">Cyber Violet</h2>
-          <div class="palette-meta">
-            <span class="swatch-strip" aria-hidden="true">
-              <span class="swatch" style="background:#7654F5"></span>
-              <span class="swatch" style="background:#9592FF"></span>
-              <span class="swatch" style="background:#C4F3FF"></span>
-              <span class="swatch" style="background:#F8FDFF"></span>
-            </span>
-            <span class="meta-text">Electric Violet · Periwinkle · Ice Cyan · Cool White</span>
-            <button type="button" class="load-studio-btn" data-load-preset="cyber_violet">Load in Studio</button>
-          </div>
-        </div>
-        <div
-          class="banner-frame banner-frame--cyber-violet"
-          data-testid="banner-cyber_violet"
-          data-theme="cyber_violet"
-        >
-          <div class="banner-canvas-host" data-canvas-host="cyber_violet"></div>
-          <div class="preview-overlay" aria-hidden="true">
-            <div class="ui-card ui-card--transfer">
-              <div class="ui-card-topbar">
-                <span class="window-dots" aria-hidden="true">
-                  <span class="dot dot--red"></span>
-                  <span class="dot dot--amber"></span>
-                  <span class="dot dot--green"></span>
-                </span>
-                <span class="window-url">versine.app</span>
+            <!-- Palette Presets -->
+            <div class="control-group">
+              <div class="control-group-head">
+                <span class="control-group-label">Palette Presets</span>
+                <span id="studio-palette-status" class="control-group-meta">Preset: Cyber Violet</span>
               </div>
-              <div class="ui-card-body">
-                <div class="chat-bubble-user">Send Sam $40 for the concert tickets</div>
-                <p class="chat-reply">Done. I sent Sam $40 with Versine.</p>
-                <div class="transfer-receipt">
-                  <div class="receipt-row">
-                    <span class="receipt-label">Transfer</span>
-                    <span class="receipt-time">Just now</span>
+              <div id="studio-preset-pills" class="pill-wrap" role="group" aria-label="Color palette presets"></div>
+            </div>
+
+            <!-- Color Stops -->
+            <div class="control-group">
+              <div class="control-group-head">
+                <span class="control-group-label">Color Stops</span>
+                <span class="control-group-meta">Drag handle or use ← / → to reorder</span>
+              </div>
+              <div id="studio-colors-list" class="studio-colors-grid" role="group" aria-label="Palette color stops"></div>
+            </div>
+
+            <!-- Procedural Color Wave Pattern -->
+            <div class="control-group">
+              <div class="control-group-head">
+                <span class="control-group-label">Wave Pattern</span>
+                <button id="studio-reset-pattern" type="button" class="inline-action-btn">Reset Tuning</button>
+              </div>
+              <div class="pill-wrap" role="group" aria-label="Procedural color wave patterns">
+                <button type="button" class="pill-btn" data-studio-pattern="silk_waves" aria-pressed="true">Silk Waves</button>
+                <button type="button" class="pill-btn" data-studio-pattern="aurora_mesh" aria-pressed="false">Aurora Mesh</button>
+                <button type="button" class="pill-btn" data-studio-pattern="liquid_marble" aria-pressed="false">Liquid Marble</button>
+                <button type="button" class="pill-btn" data-studio-pattern="prismatic_stripes" aria-pressed="false">Prismatic Stripes</button>
+                <button type="button" class="pill-btn" data-studio-pattern="radial_bloom" aria-pressed="false">Radial Bloom</button>
+                <button type="button" class="pill-btn" data-studio-pattern="solar_caustics" aria-pressed="false">Solar Caustics</button>
+                <button type="button" class="pill-btn" data-studio-pattern="spiral_vortex" aria-pressed="false">Spiral Vortex</button>
+                <button type="button" class="pill-btn" data-studio-pattern="chromatic_dunes" aria-pressed="false">Chromatic Dunes</button>
+              </div>
+            </div>
+
+            <!-- Pattern Tuning + Wave White (properly placed in Color Wave!) -->
+            <div class="control-group">
+              <div class="control-group-head">
+                <span class="control-group-label">Wave Tuning</span>
+              </div>
+              <div class="slider-grid">
+                <div class="slider-tile">
+                  <div class="slider-tile-head">
+                    <label id="pattern-param-0-label" for="pattern-param-0" class="slider-label">Wave Scale</label>
+                    <output id="pattern-param-0-value" for="pattern-param-0" class="slider-readout">1.00×</output>
                   </div>
-                  <div class="receipt-amount">$40.00</div>
+                  <input id="pattern-param-0" class="studio-slider" type="range" min="0.35" max="2.2" step="0.05" value="1" />
                 </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
 
-      <section class="banner-section" data-theme-id="rose_pearl" aria-labelledby="title-rose_pearl">
-        <div class="banner-meta-row">
-          <h2 id="title-rose_pearl" class="banner-title">Rose Pearl</h2>
-          <div class="palette-meta">
-            <span class="swatch-strip" aria-hidden="true">
-              <span class="swatch" style="background:#9482F8"></span>
-              <span class="swatch" style="background:#F26C9E"></span>
-              <span class="swatch" style="background:#F4C8E8"></span>
-              <span class="swatch" style="background:#FFF8FA"></span>
-            </span>
-            <span class="meta-text">Periwinkle · Rose Pink · Blush Lilac · Warm Pearl</span>
-            <button type="button" class="load-studio-btn" data-load-preset="rose_pearl">Load in Studio</button>
-          </div>
-        </div>
-        <div
-          class="banner-frame banner-frame--rose-pearl"
-          data-testid="banner-rose_pearl"
-          data-theme="rose_pearl"
-        >
-          <div class="banner-canvas-host" data-canvas-host="rose_pearl"></div>
-          <div class="preview-overlay" aria-hidden="true">
-            <div class="ui-card ui-card--assistants">
-              <div class="ui-section-heading">Assistants</div>
-              <div class="assistant-row">
-                <div>
-                  <div class="assistant-name">ChatGPT</div>
-                  <div class="assistant-desc">Auto-sends up to $30</div>
+                <div class="slider-tile">
+                  <div class="slider-tile-head">
+                    <label id="pattern-param-1-label" for="pattern-param-1" class="slider-label">Flow Warp</label>
+                    <output id="pattern-param-1-value" for="pattern-param-1" class="slider-readout">1.00×</output>
+                  </div>
+                  <input id="pattern-param-1" class="studio-slider" type="range" min="0" max="2.2" step="0.05" value="1" />
                 </div>
-                <div class="segmented-preview">
-                  <span>Ask</span>
-                  <span class="is-active">Auto</span>
-                </div>
-              </div>
-              <div class="assistant-row">
-                <div>
-                  <div class="assistant-name">Claude</div>
-                  <div class="assistant-desc">Asks every time</div>
-                </div>
-                <div class="segmented-preview">
-                  <span class="is-active">Ask</span>
-                  <span>Auto</span>
-                </div>
-              </div>
-              <div class="assistant-row">
-                <div>
-                  <div class="assistant-name">Gemini</div>
-                  <div class="assistant-desc">Auto-sends up to $10</div>
-                </div>
-                <div class="segmented-preview">
-                  <span>Ask</span>
-                  <span class="is-active">Auto</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
 
-      <section class="banner-section" data-theme-id="solar_peach" aria-labelledby="title-solar_peach">
-        <div class="banner-meta-row">
-          <h2 id="title-solar_peach" class="banner-title">Solar Peach</h2>
-          <div class="palette-meta">
-            <span class="swatch-strip" aria-hidden="true">
-              <span class="swatch" style="background:#F8C446"></span>
-              <span class="swatch" style="background:#FBA86E"></span>
-              <span class="swatch" style="background:#EE766B"></span>
-              <span class="swatch" style="background:#FFFDF6"></span>
-            </span>
-            <span class="meta-text">Warm Gold · Apricot · Coral Pink · Cream White</span>
-            <button type="button" class="load-studio-btn" data-load-preset="solar_peach">Load in Studio</button>
-          </div>
-        </div>
-        <div
-          class="banner-frame banner-frame--solar-peach"
-          data-testid="banner-solar_peach"
-          data-theme="solar_peach"
-        >
-          <div class="banner-canvas-host" data-canvas-host="solar_peach"></div>
-          <div class="preview-overlay" aria-hidden="true">
-            <div class="ui-card ui-card--payouts">
-              <div class="payout-kicker">Tournament payouts</div>
-              <div class="payout-amount-row">
-                <span class="payout-figure">$1,550.00</span>
-                <span class="payout-total">of $2,500.00</span>
-              </div>
-              <div class="payout-track"><div class="payout-fill"></div></div>
-              <div class="payout-sub">62 of 100 people paid</div>
-              <div class="payout-list">
-                <div class="payout-item">
-                  <span>Sam Rivera</span>
-                  <span class="payout-item-amount">$25.00</span>
+                <div class="slider-tile">
+                  <div class="slider-tile-head">
+                    <label id="pattern-param-2-label" for="pattern-param-2" class="slider-label">Wave Contrast</label>
+                    <output id="pattern-param-2-value" for="pattern-param-2" class="slider-readout">1.00×</output>
+                  </div>
+                  <input id="pattern-param-2" class="studio-slider" type="range" min="0.2" max="2" step="0.05" value="1" />
                 </div>
-                <div class="payout-item">
-                  <span>Maya Chen</span>
-                  <span class="payout-item-amount">$25.00</span>
+
+                <div class="slider-tile">
+                  <div class="slider-tile-head">
+                    <label id="pattern-param-3-label" for="pattern-param-3" class="slider-label">Ribbon Sweep</label>
+                    <output id="pattern-param-3-value" for="pattern-param-3" class="slider-readout">1.00×</output>
+                  </div>
+                  <input id="pattern-param-3" class="studio-slider" type="range" min="0" max="2.2" step="0.05" value="1" />
+                </div>
+
+                <div class="slider-tile slider-tile--span2">
+                  <div class="slider-tile-head">
+                    <label for="wave-white-slider" class="slider-label">Wave White</label>
+                    <output id="wave-white-value" for="wave-white-slider" class="slider-readout">0.70×</output>
+                  </div>
+                  <input id="wave-white-slider" class="studio-slider" type="range" min="0" max="1.5" step="0.05" value="0.7" />
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-      </section>
 
-      <section class="banner-section" data-theme-id="mint_sky" aria-labelledby="title-mint_sky">
-        <div class="banner-meta-row">
-          <h2 id="title-mint_sky" class="banner-title">Mint Sky</h2>
-          <div class="palette-meta">
-            <span class="swatch-strip" aria-hidden="true">
-              <span class="swatch" style="background:#80DDB0"></span>
-              <span class="swatch" style="background:#6498F4"></span>
-              <span class="swatch" style="background:#CCF6EB"></span>
-              <span class="swatch" style="background:#F6FFFC"></span>
-            </span>
-            <span class="meta-text">Soft Mint · Cornflower Blue · Pale Aqua · Mint White</span>
-            <button type="button" class="load-studio-btn" data-load-preset="mint_sky">Load in Studio</button>
-          </div>
-        </div>
-        <div
-          class="banner-frame banner-frame--mint-sky"
-          data-testid="banner-mint_sky"
-          data-theme="mint_sky"
-        >
-          <div class="banner-canvas-host" data-canvas-host="mint_sky"></div>
-          <div class="preview-overlay" aria-hidden="true">
-            <div class="ui-card ui-card--workflow">
-              <div class="workflow-col">
-                <span class="workflow-chip">Mail</span>
-                <span class="workflow-chip">Sheets</span>
-                <span class="workflow-chip">Calendar</span>
+            <!-- Motion Controls (strictly drives Pass 1 time) -->
+            <div class="control-group">
+              <div class="control-group-head">
+                <span class="control-group-label">Motion</span>
               </div>
-              <div class="workflow-hub" aria-hidden="true">
-                <span class="workflow-hub-mark"></span>
-              </div>
-              <div class="workflow-col">
-                <span class="workflow-chip">Sam R.</span>
-                <span class="workflow-chip">Maya C.</span>
-                <span class="workflow-chip">Jordan L.</span>
+              <div class="motion-row">
+                <button
+                  id="toggle-play"
+                  type="button"
+                  class="btn btn--primary btn--compact"
+                  aria-pressed="false"
+                  aria-label="Pause wave animation"
+                >
+                  <svg class="btn-icon" id="icon-pause" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                    <rect x="3" y="2.5" width="3.5" height="11" rx="1" />
+                    <rect x="9.5" y="2.5" width="3.5" height="11" rx="1" />
+                  </svg>
+                  <svg class="btn-icon is-hidden" id="icon-play" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                    <path d="M4 2.75a.75.75 0 0 1 1.14-.64l8.25 5.25a.75.75 0 0 1 0 1.28l-8.25 5.25A.75.75 0 0 1 4 13.25V2.75Z" />
+                  </svg>
+                  <span id="toggle-play-label">Pause</span>
+                </button>
+
+                <div class="slider-tile slider-tile--inline">
+                  <div class="slider-tile-head">
+                    <label for="speed-slider" class="slider-label">Drift Speed</label>
+                    <output id="speed-value" for="speed-slider" class="slider-readout">1.00×</output>
+                  </div>
+                  <input id="speed-slider" class="studio-slider" type="range" min="0.25" max="2" step="0.05" value="1" />
+                </div>
               </div>
             </div>
-          </div>
-        </div>
-      </section>
+          </section>
 
-      <section class="banner-section" data-theme-id="sunset_orchid" aria-labelledby="title-sunset_orchid">
-        <div class="banner-meta-row">
-          <h2 id="title-sunset_orchid" class="banner-title">Sunset Orchid</h2>
-          <div class="palette-meta">
-            <span class="swatch-strip" aria-hidden="true">
-              <span class="swatch" style="background:#D664F0"></span>
-              <span class="swatch" style="background:#FF856E"></span>
-              <span class="swatch" style="background:#FCD0E8"></span>
-              <span class="swatch" style="background:#FFF9FB"></span>
-            </span>
-            <span class="meta-text">Orchid · Tangerine Coral · Lavender Pink · Silk Blush</span>
-            <button type="button" class="load-studio-btn" data-load-preset="sunset_orchid">Load in Studio</button>
-          </div>
-        </div>
-        <div
-          class="banner-frame banner-frame--sunset-orchid"
-          data-testid="banner-sunset_orchid"
-          data-theme="sunset_orchid"
-        >
-          <div class="banner-canvas-host" data-canvas-host="sunset_orchid"></div>
-          <div class="preview-overlay" aria-hidden="true">
-            <div class="ui-card ui-card--metrics">
-              <div class="ui-section-heading">Monthly Volume</div>
-              <div class="payout-amount-row">
-                <span class="payout-figure">$48,920</span>
-                <span class="metric-badge">+18.4%</span>
-              </div>
-              <div class="metric-bars" aria-hidden="true">
-                <span style="height:42%"></span>
-                <span style="height:64%"></span>
-                <span style="height:54%"></span>
-                <span style="height:78%"></span>
-                <span style="height:92%" class="is-highlight"></span>
-                <span style="height:70%"></span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="banner-section" data-theme-id="cobalt_glacier" aria-labelledby="title-cobalt_glacier">
-        <div class="banner-meta-row">
-          <h2 id="title-cobalt_glacier" class="banner-title">Cobalt Glacier</h2>
-          <div class="palette-meta">
-            <span class="swatch-strip" aria-hidden="true">
-              <span class="swatch" style="background:#4C74F8"></span>
-              <span class="swatch" style="background:#38B2F6"></span>
-              <span class="swatch" style="background:#B8ECFF"></span>
-              <span class="swatch" style="background:#F7FCFF"></span>
-            </span>
-            <span class="meta-text">Deep Cobalt · Cerulean · Frost Blue · Glacial White</span>
-            <button type="button" class="load-studio-btn" data-load-preset="cobalt_glacier">Load in Studio</button>
-          </div>
-        </div>
-        <div
-          class="banner-frame banner-frame--cobalt-glacier"
-          data-testid="banner-cobalt_glacier"
-          data-theme="cobalt_glacier"
-        >
-          <div class="banner-canvas-host" data-canvas-host="cobalt_glacier"></div>
-          <div class="preview-overlay" aria-hidden="true">
-            <div class="ui-card ui-card--status">
-              <div class="ui-section-heading">Edge Deployments</div>
-              <div class="assistant-row">
+          <!-- SECTION 02: GLASS OPTICS (Pass 2) -->
+          <section id="controls-glass-optics" class="control-card" aria-labelledby="heading-glass-optics">
+            <div class="control-card-head">
+              <div class="control-card-title-wrap">
+                <span class="section-step">02</span>
                 <div>
-                  <div class="assistant-name">us-west-2</div>
-                  <div class="assistant-desc">v2.14.0 · 18ms p95</div>
+                  <h2 id="heading-glass-optics" class="control-card-title">Glass Optics</h2>
+                  <p class="control-card-desc">Pass 2 architectural spline geometry, refraction &amp; surface finish</p>
                 </div>
-                <span class="status-pill status-pill--live">Live</span>
               </div>
-              <div class="assistant-row">
-                <div>
-                  <div class="assistant-name">eu-central-1</div>
-                  <div class="assistant-desc">v2.14.0 · 22ms p95</div>
-                </div>
-                <span class="status-pill status-pill--live">Live</span>
+              <div class="control-card-head-actions">
+                <button id="copy-glass" type="button" class="btn btn--xs">Copy JSON</button>
+                <button id="reset-glass" type="button" class="btn btn--xs">Reset</button>
               </div>
             </div>
-          </div>
-        </div>
-      </section>
 
-      <section class="banner-section" data-theme-id="matcha_lime" aria-labelledby="title-matcha_lime">
-        <div class="banner-meta-row">
-          <h2 id="title-matcha_lime" class="banner-title">Matcha Lime</h2>
-          <div class="palette-meta">
-            <span class="swatch-strip" aria-hidden="true">
-              <span class="swatch" style="background:#AEE65E"></span>
-              <span class="swatch" style="background:#5CD69C"></span>
-              <span class="swatch" style="background:#EBF8B8"></span>
-              <span class="swatch" style="background:#FCFFF5"></span>
-            </span>
-            <span class="meta-text">Chartreuse · Pistachio · Lemon Cream · Soft Ivory</span>
-            <button type="button" class="load-studio-btn" data-load-preset="matcha_lime">Load in Studio</button>
-          </div>
-        </div>
-        <div
-          class="banner-frame banner-frame--matcha-lime"
-          data-testid="banner-matcha_lime"
-          data-theme="matcha_lime"
-        >
-          <div class="banner-canvas-host" data-canvas-host="matcha_lime"></div>
-          <div class="preview-overlay" aria-hidden="true">
-            <div class="ui-card ui-card--payouts">
-              <div class="payout-kicker">Carbon offset goal</div>
-              <div class="payout-amount-row">
-                <span class="payout-figure">84.2 t</span>
-                <span class="payout-total">of 100 t CO₂</span>
+            <!-- Glass Pattern (Spline Layout) -->
+            <div class="control-group">
+              <div class="control-group-head">
+                <span class="control-group-label">Glass Pattern</span>
               </div>
-              <div class="payout-track"><div class="payout-fill" style="width:84%"></div></div>
-              <div class="payout-sub">Verified across 14 studio regions</div>
+              <div class="pill-wrap" role="group" aria-label="Glass spline patterns">
+                <button type="button" class="pill-btn" data-glass-pattern="c_curve" aria-pressed="true">C-Curve</button>
+                <button type="button" class="pill-btn" data-glass-pattern="s_curve" aria-pressed="false">S-Curve</button>
+                <button type="button" class="pill-btn" data-glass-pattern="straight" aria-pressed="false">Straight</button>
+                <button type="button" class="pill-btn" data-glass-pattern="chevron" aria-pressed="false">Chevron</button>
+                <button type="button" class="pill-btn" data-glass-pattern="waffle_grid" aria-pressed="false">Waffle Grid</button>
+                <button type="button" class="pill-btn" data-glass-pattern="concentric_ripples" aria-pressed="false">Concentric</button>
+              </div>
             </div>
-          </div>
-        </div>
-      </section>
 
-      <section class="banner-section" data-theme-id="lagoon_iris" aria-labelledby="title-lagoon_iris">
-        <div class="banner-meta-row">
-          <h2 id="title-lagoon_iris" class="banner-title">Lagoon Iris</h2>
-          <div class="palette-meta">
-            <span class="swatch-strip" aria-hidden="true">
-              <span class="swatch" style="background:#42D4DA"></span>
-              <span class="swatch" style="background:#7B7EF8"></span>
-              <span class="swatch" style="background:#BEF6F8"></span>
-              <span class="swatch" style="background:#F7FEFF"></span>
-            </span>
-            <span class="meta-text">Turquoise · Soft Indigo · Seafoam · Mist White</span>
-            <button type="button" class="load-studio-btn" data-load-preset="lagoon_iris">Load in Studio</button>
-          </div>
-        </div>
-        <div
-          class="banner-frame banner-frame--lagoon-iris"
-          data-testid="banner-lagoon_iris"
-          data-theme="lagoon_iris"
-        >
-          <div class="banner-canvas-host" data-canvas-host="lagoon_iris"></div>
-          <div class="preview-overlay" aria-hidden="true">
-            <div class="ui-card ui-card--assistants">
-              <div class="ui-section-heading">Shader Presets</div>
-              <div class="assistant-row">
-                <div>
-                  <div class="assistant-name">Optical IOR</div>
-                  <div class="assistant-desc">Crown &amp; flint RGB split</div>
-                </div>
-                <span class="status-pill">1.52</span>
+            <!-- Glass Type (Cross-section Profile) -->
+            <div class="control-group">
+              <div class="control-group-head">
+                <span class="control-group-label">Glass Type</span>
               </div>
-              <div class="assistant-row">
-                <div>
-                  <div class="assistant-name">Flute Geometry</div>
-                  <div class="assistant-desc">26.5° concave splines</div>
-                </div>
-                <span class="status-pill">12 ribs</span>
+              <div class="pill-wrap" role="group" aria-label="Glass optical profiles">
+                <button type="button" class="pill-btn" data-glass-type="reeded_convex" aria-pressed="true">Reeded Convex</button>
+                <button type="button" class="pill-btn" data-glass-type="concave_fluted" aria-pressed="false">Concave Fluted</button>
+                <button type="button" class="pill-btn" data-glass-type="faceted_prism" aria-pressed="false">Faceted Prism</button>
+                <button type="button" class="pill-btn" data-glass-type="soft_pillow" aria-pressed="false">Soft Pillow</button>
               </div>
             </div>
-          </div>
-        </div>
-      </section>
+
+            <!-- Geometry -->
+            <div class="control-group">
+              <div class="control-group-head">
+                <span class="control-group-label">Geometry</span>
+              </div>
+              <div class="slider-grid">
+                <div class="slider-tile">
+                  <div class="slider-tile-head">
+                    <label for="flutes-slider" class="slider-label">Flute Count</label>
+                    <output id="flutes-value" for="flutes-slider" class="slider-readout">12 ribs</output>
+                  </div>
+                  <input id="flutes-slider" class="studio-slider" type="range" min="6" max="22" step="1" value="12" />
+                </div>
+
+                <div class="slider-tile">
+                  <div class="slider-tile-head">
+                    <label for="angle-slider" class="slider-label">Angle</label>
+                    <output id="angle-value" for="angle-slider" class="slider-readout">26.5°</output>
+                  </div>
+                  <input id="angle-slider" class="studio-slider" type="range" min="-45" max="45" step="0.5" value="26.5" />
+                </div>
+
+                <div class="slider-tile" id="curvature-control">
+                  <div class="slider-tile-head">
+                    <label id="curvature-label" for="curvature-slider" class="slider-label">Sweep Bend</label>
+                    <output id="curvature-value" for="curvature-slider" class="slider-readout">0.21</output>
+                  </div>
+                  <input id="curvature-slider" class="studio-slider" type="range" min="0" max="0.45" step="0.01" value="0.21" />
+                </div>
+
+                <div class="slider-tile" id="pattern-shape-control">
+                  <div class="slider-tile-head">
+                    <label id="pattern-shape-label" for="pattern-shape-slider" class="slider-label">Bow Balance</label>
+                    <output id="pattern-shape-value" for="pattern-shape-slider" class="slider-readout">1.00×</output>
+                  </div>
+                  <input id="pattern-shape-slider" class="studio-slider" type="range" min="0.2" max="2.5" step="0.05" value="1" />
+                </div>
+
+                <div class="slider-tile slider-tile--span2">
+                  <div class="slider-tile-head">
+                    <label for="rib-curve-slider" class="slider-label">Rib Curve</label>
+                    <output id="rib-curve-value" for="rib-curve-slider" class="slider-readout">1.30×</output>
+                  </div>
+                  <input id="rib-curve-slider" class="studio-slider" type="range" min="0.5" max="2.5" step="0.05" value="1.3" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Optics & Surface -->
+            <div class="control-group">
+              <div class="control-group-head">
+                <span class="control-group-label">Optics &amp; Surface</span>
+              </div>
+              <div class="slider-grid">
+                <div class="slider-tile" id="refraction-control">
+                  <div class="slider-tile-head">
+                    <label for="refraction-slider" class="slider-label">Refraction</label>
+                    <output id="refraction-value" for="refraction-slider" class="slider-readout">1.60×</output>
+                  </div>
+                  <input id="refraction-slider" class="studio-slider" type="range" min="0" max="4" step="0.05" value="1.6" />
+                </div>
+
+                <div class="slider-tile">
+                  <div class="slider-tile-head">
+                    <label for="divisions-slider" class="slider-label">Divisions</label>
+                    <output id="divisions-value" for="divisions-slider" class="slider-readout">1.20×</output>
+                  </div>
+                  <input id="divisions-slider" class="studio-slider" type="range" min="0" max="2" step="0.05" value="1.2" />
+                </div>
+
+                <div class="slider-tile">
+                  <div class="slider-tile-head">
+                    <label for="highlights-slider" class="slider-label">Highlights</label>
+                    <output id="highlights-value" for="highlights-slider" class="slider-readout">1.15×</output>
+                  </div>
+                  <input id="highlights-slider" class="studio-slider" type="range" min="0" max="2" step="0.05" value="1.15" />
+                </div>
+
+                <div class="slider-tile">
+                  <div class="slider-tile-head">
+                    <label for="frost-slider" class="slider-label">Frost Blur</label>
+                    <output id="frost-value" for="frost-slider" class="slider-readout">1.00×</output>
+                  </div>
+                  <input id="frost-slider" class="studio-slider" type="range" min="0" max="2.5" step="0.05" value="1" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Output Overlay Toggles -->
+            <div class="control-group">
+              <div class="control-group-head">
+                <span class="control-group-label">Combined Preview Options</span>
+              </div>
+              <div class="toggle-row">
+                <button id="toggle-glass" type="button" class="pill-btn" aria-pressed="true">Glass Overlay</button>
+                <button id="toggle-card" type="button" class="pill-btn" aria-pressed="false">Preview UI Card</button>
+              </div>
+            </div>
+          </section>
+        </aside>
+
+        <!-- RIGHT HALF: 3-Stage Live Generator Output -->
+        <section class="studio-output-pane" aria-label="Live three-stage shader output">
+          <!-- Stage 1: Color Wave Only -->
+          <article class="output-stage">
+            <div class="output-stage-head">
+              <div class="output-stage-title-group">
+                <span class="stage-index">01</span>
+                <h3 class="output-stage-title">Color Wave</h3>
+              </div>
+              <span id="stage-wave-badge" class="stage-badge">Silk Waves · 3 colors</span>
+            </div>
+            <div id="studio-wave-frame" class="output-frame" data-testid="studio-banner-wave">
+              <div class="banner-canvas-host" data-studio-host="wave"></div>
+            </div>
+          </article>
+
+          <!-- Stage 2: Glass Optics Only (over refracted typographic + grid optical test card) -->
+          <article class="output-stage">
+            <div class="output-stage-head">
+              <div class="output-stage-title-group">
+                <span class="stage-index">02</span>
+                <h3 class="output-stage-title">Glass Optics</h3>
+              </div>
+              <span id="stage-glass-badge" class="stage-badge">Reeded Convex · C-Curve · 12 ribs</span>
+            </div>
+            <div id="studio-glass-frame" class="output-frame output-frame--glass-test" data-testid="studio-banner-glass">
+              <div class="banner-canvas-host" data-studio-host="glass"></div>
+            </div>
+          </article>
+
+          <!-- Stage 3: Combined Output (Color Wave + Glass Optics) -->
+          <article class="output-stage">
+            <div class="output-stage-head">
+              <div class="output-stage-title-group">
+                <span class="stage-index">03</span>
+                <h3 class="output-stage-title">Combined Output</h3>
+              </div>
+              <span id="stage-combined-badge" class="stage-badge">Cyber Violet · Live Composite</span>
+            </div>
+            <div id="studio-combined-frame" class="output-frame" data-testid="studio-banner-combined">
+              <div class="banner-canvas-host" data-studio-host="combined"></div>
+              <div class="preview-overlay" aria-hidden="true">
+                <div class="ui-card ui-card--assistants">
+                  <div class="ui-section-heading">Custom Shader Studio</div>
+                  <div class="assistant-row">
+                    <div>
+                      <div class="assistant-name">Active Wave</div>
+                      <div id="studio-card-pattern" class="assistant-desc">Silk Waves</div>
+                    </div>
+                    <span id="studio-card-preset" class="status-pill">Cyber Violet</span>
+                  </div>
+                  <div class="assistant-row">
+                    <div>
+                      <div class="assistant-name">Optical Glass</div>
+                      <div id="studio-card-glass" class="assistant-desc">C-Curve · Reeded Convex</div>
+                    </div>
+                    <span class="status-pill status-pill--live">Live</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </article>
+        </section>
+      </div>
     </main>
+
+    <!-- Non-blocking Toast Notification -->
+    <div id="studio-toast" class="toast" role="status" aria-live="polite" hidden>
+      <span id="studio-toast-message" class="toast-message">Saved to Showcase</span>
+      <a id="studio-toast-link" href="#/" class="toast-link">View Showcase →</a>
+    </div>
 
     <script type="module" src="/src/main.js"></script>
   </body>
