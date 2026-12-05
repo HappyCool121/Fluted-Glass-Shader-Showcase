@@ -113,8 +113,36 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
   uniform float u_paletteCount;
   uniform vec2 u_sizePx;
   uniform float u_cornerRadiusPx;
+  uniform float u_loopMode;
+  uniform float u_loopDuration;
 
   ${SIMPLEX_NOISE_GLSL}
+
+  // Exact periodic motion helpers: identical to linear t when u_loopMode < 0.5,
+  // and bit-for-bit seamless across [0, u_loopDuration] when u_loopMode >= 0.5.
+  float loopPhase(float t, float radPerSec) {
+    if (u_loopMode < 0.5) return t * radPerSec;
+    float dur = max(0.001, u_loopDuration);
+    float sgn = radPerSec < 0.0 ? -1.0 : 1.0;
+    float cycles = max(1.0, floor(abs(radPerSec) * dur / 6.2831853 + 0.5)) * sgn;
+    return (t / dur) * 6.2831853 * cycles;
+  }
+
+  float loopCyclic(float t, float cyclesPerSec) {
+    if (u_loopMode < 0.5) return t * cyclesPerSec;
+    float dur = max(0.001, u_loopDuration);
+    float sgn = cyclesPerSec < 0.0 ? -1.0 : 1.0;
+    float cycles = max(1.0, floor(abs(cyclesPerSec) * dur + 0.5)) * sgn;
+    return (t / dur) * cycles;
+  }
+
+  vec2 loopNoiseOffset(float t, vec2 vel, float seedAngle) {
+    if (u_loopMode < 0.5) return t * vel;
+    float dur = max(0.001, u_loopDuration);
+    float radius = max(0.18, length(vel) * dur / 6.2831853);
+    float theta = (t / dur) * 6.2831853 + seedAngle;
+    return vec2(cos(theta), sin(theta)) * radius;
+  }
 
   vec3 getPaletteColor(int idx) {
     if (idx <= 0) return u_palette[0];
@@ -153,14 +181,14 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     float ribbonSweep = max(0.0, params.w);
 
     // Domain-warped organic fluid flow (100% continuous, zero breaks or seams)
-    vec2 flowA = vec2(p.x * 0.58 * waveScale - t * 0.16, p.y * 0.92 * waveScale + t * 0.07);
+    vec2 flowA = vec2(p.x * 0.58 * waveScale, p.y * 0.92 * waveScale) + loopNoiseOffset(t, vec2(-0.16, 0.07), 0.0);
     float n1 = snoise(flowA + vec2(u_phaseOffset * 6.0, 0.0));
-    float n2 = snoise(flowA * 1.65 + vec2(n1 * 0.72 * flowWarp + 3.4, -n1 * 0.58 * flowWarp - t * 0.11));
+    float n2 = snoise(flowA * 1.65 + vec2(n1 * 0.72 * flowWarp + 3.4, -n1 * 0.58 * flowWarp) + loopNoiseOffset(t, vec2(0.0, -0.11), 1.7));
 
     // Gently warped spatial coordinate preserving each theme's signature hue geography
     float xn = uv.x;
     float yn = uv.y;
-    float xDiag = xn - (yn - 0.5) * 0.24 + n1 * 0.085 * flowWarp + 0.03 * sin(t * 0.28 + yn * 2.5);
+    float xDiag = xn - (yn - 0.5) * 0.24 + n1 * 0.085 * flowWarp + 0.03 * sin(loopPhase(t, 0.28) + yn * 2.5);
 
     vec3 col;
     if (abs(u_paletteCount - 3.0) < 0.5) {
@@ -198,12 +226,12 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     float w1Start = mix(0.68, 0.14, whiteNorm);
     float w2Start = mix(0.76, 0.24, whiteNorm);
 
-    float w1Phase = (p.x * 2.85 + p.y * 1.95) * waveScale + n1 * 1.55 * flowWarp - t * 0.68;
+    float w1Phase = (p.x * 2.85 + p.y * 1.95) * waveScale + n1 * 1.55 * flowWarp - loopPhase(t, 0.68);
     float w1Crest = smoothstep(w1Start, 0.96, sin(w1Phase));
     float w1Trough = smoothstep(-0.05, 0.92, -sin(w1Phase));
 
     // Secondary cross-flowing wave for lush organic interference & bending cues
-    float w2Phase = (p.x * 1.75 - p.y * 3.45) * waveScale + n2 * 1.35 * flowWarp - t * 0.46;
+    float w2Phase = (p.x * 1.75 - p.y * 3.45) * waveScale + n2 * 1.35 * flowWarp - loopPhase(t, 0.46);
     float w2Crest = smoothstep(w2Start, 0.98, sin(w2Phase));
     float w2Trough = smoothstep(0.10, 0.94, -sin(w2Phase));
 
@@ -218,7 +246,7 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     col = mix(col, mix(u_colorHighlight, u_colorAccent, 0.26), w2Crest * min(0.46, 0.36 * whiteAmt));
 
     // Controllable luminous studio ribbon sweeping diagonally across the canvas
-    float ribbonY = p.y * 2.25 + (0.42 * sin(p.x * 1.55 * waveScale - t * 0.52) + n1 * 0.48 * flowWarp) * min(ribbonSweep, 1.8);
+    float ribbonY = p.y * 2.25 + (0.42 * sin(p.x * 1.55 * waveScale - loopPhase(t, 0.52)) + n1 * 0.48 * flowWarp) * min(ribbonSweep, 1.8);
     float silkWidth = mix(0.08, 0.22, whiteNorm);
     float silkHighlight = exp(-pow((ribbonY - 0.15) / silkWidth, 2.0));
     float silkCounter = exp(-pow((ribbonY + 0.55) / 0.26, 2.0));
@@ -241,8 +269,8 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
 
     float ph = u_phaseOffset * 6.2831;
     vec2 warp = vec2(
-      snoise(p * 0.72 + vec2(t * 0.34 + ph, 1.7)),
-      snoise(p * 0.72 + vec2(-t * 0.28 + 4.3, ph - 2.1))
+      snoise(p * 0.72 + vec2(ph, 1.7) + loopNoiseOffset(t, vec2(0.34, 0.0), 0.2)),
+      snoise(p * 0.72 + vec2(4.3, ph - 2.1) + loopNoiseOffset(t, vec2(-0.28, 0.0), 2.1))
     ) * (0.30 * meshWarp);
     vec2 q = p + warp;
 
@@ -263,8 +291,8 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
       float fx = 0.62 + 0.09 * fi;
       float fy = 0.74 + 0.11 * fi;
       vec2 center = vec2(
-        baseX + 0.62 * orbitReach * sin(t * fx + ph + fi * 1.55),
-        baseY + 0.34 * orbitReach * cos(t * fy + ph * 0.8 + fi * 1.25)
+        baseX + 0.62 * orbitReach * sin(loopPhase(t, fx) + ph + fi * 1.55),
+        baseY + 0.34 * orbitReach * cos(loopPhase(t, fy) + ph * 0.8 + fi * 1.25)
       );
       float w = exp(-dot(q - center, q - center) * (2.15 * densityScale) * invSpread2);
       colSum += getPaletteColor(i) * w;
@@ -272,7 +300,7 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     }
 
     // Orbiting rich grounding lobe for sculptural depth and vivid hue contrast
-    vec2 cGround = vec2(-0.22 + 0.72 * orbitReach * sin(t * 0.54 + 3.1), -0.18 + 0.28 * orbitReach * cos(t * 0.66));
+    vec2 cGround = vec2(-0.22 + 0.72 * orbitReach * sin(loopPhase(t, 0.54) + 3.1), -0.18 + 0.28 * orbitReach * cos(loopPhase(t, 0.66)));
     float wGround = exp(-dot(q - cGround, q - cGround) * 2.1 * invSpread2) * 0.68;
     colSum += mix(deepLeft, deepMid, 0.55) * wGround;
     wSum += wGround;
@@ -280,11 +308,11 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     vec3 col = colSum / max(0.001, wSum);
 
     // Zero-cost sweeping aurora silk ribbon & trough contrast so motion glides visibly behind glass
-    float curtainWave = 0.5 + 0.5 * sin(q.x * 2.3 + q.y * 1.4 - t * 1.15 + ph);
+    float curtainWave = 0.5 + 0.5 * sin(q.x * 2.3 + q.y * 1.4 - loopPhase(t, 1.15) + ph);
     col = mix(col, mix(deepLeft, deepMid, uv.x), smoothstep(0.42, 0.04, curtainWave) * 0.30);
 
     // Sweeping luminous aurora curtain scaled by Wave White and Aurora Mist
-    vec2 cGlow = vec2(0.10 + 0.85 * orbitReach * sin(t * 0.58 + 0.6), 0.08 + 0.30 * orbitReach * cos(t * 0.72));
+    vec2 cGlow = vec2(0.10 + 0.85 * orbitReach * sin(loopPhase(t, 0.58) + 0.6), 0.08 + 0.30 * orbitReach * cos(loopPhase(t, 0.72)));
     vec2 dGlow = (q - cGlow) * vec2(0.95, 1.45);
     float mist = exp(-dot(dGlow, dGlow) * 2.0 * invSpread2);
     float ribbonSheen = smoothstep(0.58, 0.98, curtainWave) * 0.55;
@@ -306,25 +334,25 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
 
     // Two-stage domain-warped fluid marbling
     vec2 q = vec2(
-      snoise(vec2(pm.x - t * 0.10 + ph, pm.y * 1.15 + t * 0.06)),
-      snoise(vec2(pm.x + 5.2 + t * 0.08, pm.y * 1.15 - 1.3 - t * 0.09))
+      snoise(vec2(pm.x + ph, pm.y * 1.15) + loopNoiseOffset(t, vec2(-0.10, 0.06), 0.0)),
+      snoise(vec2(pm.x + 5.2, pm.y * 1.15 - 1.3) + loopNoiseOffset(t, vec2(0.08, -0.09), 1.4))
     );
     vec2 r = vec2(
-      snoise(pm * 1.22 + q * (0.90 * swirlWarp) + vec2(1.7 - t * 0.11, 9.2 + t * 0.07)),
-      snoise(pm * 1.22 + q * (0.90 * swirlWarp) + vec2(8.3 + t * 0.08, 2.8 - t * 0.10))
+      snoise(pm * 1.22 + q * (0.90 * swirlWarp) + vec2(1.7, 9.2) + loopNoiseOffset(t, vec2(-0.11, 0.07), 2.8)),
+      snoise(pm * 1.22 + q * (0.90 * swirlWarp) + vec2(8.3, 2.8) + loopNoiseOffset(t, vec2(0.08, -0.10), 4.1))
     );
-    float f = snoise(pm * 0.95 + r * (0.98 * swirlWarp) + vec2(-t * 0.07, t * 0.05));
+    float f = snoise(pm * 0.95 + r * (0.98 * swirlWarp) + loopNoiseOffset(t, vec2(-0.07, 0.05), 5.3));
 
-    float fold = 0.5 + 0.5 * sin((pm.x * 1.45 + pm.y * 0.95) + f * (2.15 * foldDensity) + r.y * (0.95 * swirlWarp) - t * 0.36);
+    float fold = 0.5 + 0.5 * sin((pm.x * 1.45 + pm.y * 0.95) + f * (2.15 * foldDensity) + r.y * (0.95 * swirlWarp) - loopPhase(t, 0.36));
     float eddy = clamp(0.5 + 0.5 * r.x, 0.0, 1.0);
 
     // Map warped marble field seamlessly across all 2..8 active color stops
-    float marblePhase = uv.x * 0.52 + fold * 0.58 + eddy * 0.32 + f * 0.18 - t * 0.03;
+    float marblePhase = uv.x * 0.52 + fold * 0.58 + eddy * 0.32 + f * 0.18 - loopCyclic(t, 0.03);
     vec3 col = samplePaletteCyclic(marblePhase, u_paletteCount, 0.04);
     col = mix(col, mix(col * 0.78 + u_creviceTint * 0.22, mix(deepLeft, deepMid, eddy), 0.45), smoothstep(0.28, 0.02, fold) * 0.42);
 
     // Sweeping marbled highlight veins scaled by Wave White and Vein Glow
-    float veinField = abs(sin(f * (2.55 * foldDensity) + r.x * (1.15 * swirlWarp) + pm.x * 0.85 - t * 0.30));
+    float veinField = abs(sin(f * (2.55 * foldDensity) + r.x * (1.15 * swirlWarp) + pm.x * 0.85 - loopPhase(t, 0.30)));
     float veinMask = smoothstep(mix(0.92, 0.52, whiteNorm), 0.995, veinField);
     col = mix(col, mix(u_colorHighlight, u_colorAccent, 0.26), clamp(veinMask * min(0.74, 0.46 * whiteAmt) * veinGlow, 0.0, 0.85));
     return col;
@@ -345,16 +373,16 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     float uS = p.x * cA + p.y * sA;
     float vS = -p.x * sA + p.y * cA;
 
-    float undulate = (0.22 * sin(vS * 2.4 - t * 0.48 + ph)
-      + 0.11 * snoise(vec2(uS * 0.95, vS * 1.15 - t * 0.20))) * waveWiggle;
-    float bandCoord = (uS + undulate) * (1.48 * stripeScale) - t * 0.28 + ph * 0.35;
+    float undulate = (0.22 * sin(vS * 2.4 - loopPhase(t, 0.48) + ph)
+      + 0.11 * snoise(vec2(uS * 0.95, vS * 1.15) + loopNoiseOffset(t, vec2(0.0, -0.20), 0.7))) * waveWiggle;
+    float bandCoord = (uS + undulate) * (1.48 * stripeScale) - loopCyclic(t, 0.28) + ph * 0.35;
 
     // Seamless cyclic band interpolation across all 2..8 active colors
     float edgePad = mix(0.0, 0.32, clamp((bandContrast - 0.2) / 1.8, 0.0, 1.0));
     vec3 col = samplePaletteCyclic(bandCoord, u_paletteCount, edgePad);
 
     // Subtle rich trough shading + sleek luminous stripe highlights
-    float ridge = sin(bandCoord * 6.2831 * max(2.0, u_paletteCount * 0.5));
+    float ridge = sin(bandCoord * 6.2831853 * max(2.0, floor(u_paletteCount * 0.5 + 0.5)));
     col = mix(col, mix(col * 0.78 + u_creviceTint * 0.22, mix(deepLeft, deepMid, uv.x), 0.38), clamp(smoothstep(0.15, 0.95, -ridge) * 0.28 * bandContrast, 0.0, 0.65));
 
     float stripeGlow = smoothstep(mix(0.78, 0.30, whiteNorm), 0.98, ridge);
@@ -371,20 +399,20 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     float ph = u_phaseOffset * 6.2831;
     float whiteNorm = clamp(whiteAmt / 1.25, 0.0, 1.0);
 
-    vec2 centerA = vec2((-0.46 + 0.38 * sin(t * 0.68 + ph)) * haloSpread, (0.08 + 0.22 * cos(t * 0.82 + ph)) * (0.35 + 0.65 * haloSpread));
-    vec2 centerB = vec2((0.48 + 0.36 * cos(t * 0.60 + ph * 1.4)) * haloSpread, (-0.08 + 0.22 * sin(t * 0.76 + 1.6)) * (0.35 + 0.65 * haloSpread));
+    vec2 centerA = vec2((-0.46 + 0.38 * sin(loopPhase(t, 0.68) + ph)) * haloSpread, (0.08 + 0.22 * cos(loopPhase(t, 0.82) + ph)) * (0.35 + 0.65 * haloSpread));
+    vec2 centerB = vec2((0.48 + 0.36 * cos(loopPhase(t, 0.60) + ph * 1.4)) * haloSpread, (-0.08 + 0.22 * sin(loopPhase(t, 0.76) + 1.6)) * (0.35 + 0.65 * haloSpread));
 
-    float nWarp = snoise(p * 1.15 + vec2(t * 0.26, -t * 0.20)) * (0.12 * bloomWarp);
+    float nWarp = snoise(p * 1.15 + loopNoiseOffset(t, vec2(0.26, -0.20), 0.9)) * (0.12 * bloomWarp);
     float dA = length((p - centerA) * vec2(0.86, 1.18)) + nWarp;
     float dB = length((p - centerB) * vec2(0.86, 1.18)) - nWarp * 0.8;
 
-    float ringA = 0.5 + 0.5 * sin(dA * (8.2 * ringScale) - t * 1.65);
-    float ringB = 0.5 + 0.5 * sin(dB * (7.2 * ringScale) - t * 1.42 + 1.5);
+    float ringA = 0.5 + 0.5 * sin(dA * (8.2 * ringScale) - loopPhase(t, 1.65));
+    float ringB = 0.5 + 0.5 * sin(dB * (7.2 * ringScale) - loopPhase(t, 1.42) + 1.5);
     float haloA = exp(-dA * dA * 1.85);
     float haloB = exp(-dB * dB * 1.75);
 
-    vec3 bloomA = samplePaletteCyclic(dA * (0.72 * ringScale) - t * 0.38, u_paletteCount, 0.06);
-    vec3 bloomB = samplePaletteCyclic(dB * (0.66 * ringScale) - t * 0.34 + 0.38, u_paletteCount, 0.06);
+    vec3 bloomA = samplePaletteCyclic(dA * (0.72 * ringScale) - loopCyclic(t, 0.38), u_paletteCount, 0.06);
+    vec3 bloomB = samplePaletteCyclic(dB * (0.66 * ringScale) - loopCyclic(t, 0.34) + 0.38, u_paletteCount, 0.06);
     float mixWeight = clamp(haloB / max(0.001, haloA + haloB), 0.15, 0.85);
     vec3 col = mix(bloomA, bloomB, mixWeight);
     col = mix(col, mix(col * 0.72 + u_creviceTint * 0.28, mix(deepLeft, deepMid, 0.55), 0.5), smoothstep(0.48, 0.05, ringA * 0.6 + ringB * 0.4) * 0.48);
@@ -410,18 +438,18 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     vec2 pc = p * (1.25 * cScale);
 
     vec2 w1 = vec2(
-      snoise(pc * 0.85 + vec2(t * 0.16 + ph, -t * 0.12)),
-      snoise(pc * 0.85 + vec2(-t * 0.14 + 3.7, t * 0.15 + ph))
+      snoise(pc * 0.85 + vec2(ph, 0.0) + loopNoiseOffset(t, vec2(0.16, -0.12), 0.3)),
+      snoise(pc * 0.85 + vec2(3.7, ph) + loopNoiseOffset(t, vec2(-0.14, 0.15), 2.5))
     ) * (0.48 * shimmer);
     vec2 pcW = pc + w1;
 
     // Intersecting rotated wave lattices forming luminous water-caustic webs
-    float latA = abs(sin(pcW.x * 2.3 + pcW.y * 1.7 - t * 0.52) + cos(pcW.x * 1.4 - pcW.y * 2.5 + t * 0.44));
-    float latB = abs(sin(pcW.x * 1.9 - pcW.y * 2.1 + t * 0.48 + 1.4) + cos(pcW.x * 2.4 + pcW.y * 1.3 - t * 0.38));
+    float latA = abs(sin(pcW.x * 2.3 + pcW.y * 1.7 - loopPhase(t, 0.52)) + cos(pcW.x * 1.4 - pcW.y * 2.5 + loopPhase(t, 0.44)));
+    float latB = abs(sin(pcW.x * 1.9 - pcW.y * 2.1 + loopPhase(t, 0.48) + 1.4) + cos(pcW.x * 2.4 + pcW.y * 1.3 - loopPhase(t, 0.38)));
     float causticNet = 1.0 - clamp(min(latA, latB) * 0.72, 0.0, 1.0);
     float filament = pow(causticNet, mix(3.4, 1.6, clamp((webContrast - 0.2) / 1.8, 0.0, 1.0)));
 
-    float tidePhase = uv.x * 0.72 + w1.x * 0.35 + causticNet * 0.28 - t * 0.04;
+    float tidePhase = uv.x * 0.72 + w1.x * 0.35 + causticNet * 0.28 - loopCyclic(t, 0.04);
     vec3 col = samplePaletteCyclic(tidePhase, u_paletteCount, 0.05);
     col = mix(col, mix(col * 0.75 + u_creviceTint * 0.25, mix(deepLeft, deepMid, uv.x), 0.42), clamp((1.0 - causticNet) * 0.38 * webContrast, 0.0, 0.72));
 
@@ -439,16 +467,16 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     float ph = u_phaseOffset * 6.2831;
     float whiteNorm = clamp(whiteAmt / 1.25, 0.0, 1.0);
 
-    vec2 center = vec2(0.28 * sin(t * 0.26 + ph), 0.12 * cos(t * 0.32 + ph));
+    vec2 center = vec2(0.28 * sin(loopPhase(t, 0.26) + ph), 0.12 * cos(loopPhase(t, 0.32) + ph));
     vec2 dp = (p - center) * vec2(0.82, 1.15);
-    float nSwirl = snoise(dp * 1.25 + vec2(t * 0.14, -t * 0.11)) * (0.35 * vWarp);
+    float nSwirl = snoise(dp * 1.25 + loopNoiseOffset(t, vec2(0.14, -0.11), 1.1)) * (0.35 * vWarp);
     float r = length(dp);
     float theta = atan(dp.y, dp.x);
 
-    float spiralPhase = (theta / 6.283185) * arms + r * (0.95 * twist) + nSwirl - t * 0.14;
+    float spiralPhase = (theta / 6.2831853) * arms + r * (0.95 * twist) + nSwirl - loopCyclic(t, 0.14);
     vec3 col = samplePaletteCyclic(spiralPhase, u_paletteCount, 0.04);
 
-    float armWave = 0.5 + 0.5 * sin(spiralPhase * 6.283185);
+    float armWave = 0.5 + 0.5 * sin(spiralPhase * 6.2831853);
     col = mix(col, mix(col * 0.76 + u_creviceTint * 0.24, mix(deepLeft, deepMid, 0.5), 0.4), smoothstep(0.45, 0.05, armWave) * 0.32);
 
     float armRidge = smoothstep(mix(0.82, 0.38, whiteNorm), 0.99, armWave);
@@ -468,7 +496,7 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     float n = clamp(floor(u_paletteCount + 0.5), 2.0, 8.0);
 
     // Base sky tint from first stop with subtle moving upper tide
-    vec3 col = mix(getPaletteColor(0), deepLeft, (0.5 + 0.5 * sin(p.x * 1.4 - t * 0.55 + ph)) * 0.22);
+    vec3 col = mix(getPaletteColor(0), deepLeft, (0.5 + 0.5 * sin(p.x * 1.4 - loopPhase(t, 0.55) + ph)) * 0.22);
     float edgeBlur = mix(0.014, 0.13, clamp(softness / 2.0, 0.0, 1.0));
 
     // Parallax-layered undulating horizon strata rolling vividly across the glass
@@ -476,10 +504,13 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
       float fi = float(i);
       if (fi >= n) continue;
       float baseH = 1.0 - (fi / n);
-      float drift = t * (0.58 + 0.18 * fi) * (mod(fi, 2.0) < 0.5 ? 1.0 : -1.0);
-      float swell = 0.045 * sin(t * 0.85 + fi * 1.9 + ph);
+      float dir = mod(fi, 2.0) < 0.5 ? 1.0 : -1.0;
+      float driftRate = (0.58 + 0.18 * fi) * dir;
+      float drift = loopPhase(t, driftRate);
+      float swell = 0.045 * sin(loopPhase(t, 0.85) + fi * 1.9 + ph);
+      vec2 duneNoisePos = vec2(p.x * (1.05 * hCurve), fi * 2.1) + loopNoiseOffset(t, vec2(driftRate * 0.45, 0.0), fi * 1.3);
       float wave = (0.155 * sin(p.x * (1.75 * hCurve) + drift + fi * 1.7 + ph)
-        + 0.075 * snoise(vec2(p.x * (1.05 * hCurve) + drift * 0.45, fi * 2.1))
+        + 0.075 * snoise(duneNoisePos)
         + swell) * duneHeight;
       float horizonY = baseH + wave;
 
@@ -537,6 +568,64 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     }
     vec3 finalCol = clamp(col + dither, 0.0, 1.0);
     gl_FragColor = vec4(finalCol * alpha, alpha);
+  }
+`;
+
+/**
+ * PASS 1 ALTERNATIVE: Custom Uploaded Video / Image Backdrop Shader
+ * Renders a user-uploaded THREE.VideoTexture or THREE.Texture with aspect-preserving
+ * Cover (0.0) or Contain (1.0) framing and optional antialiased rounded corners.
+ */
+export const MEDIA_BACKDROP_FRAGMENT_SHADER = /* glsl */ `
+  precision highp float;
+
+  varying vec2 vUv;
+
+  uniform sampler2D u_mediaTex;
+  uniform float u_aspect;
+  uniform float u_mediaAspect;
+  uniform float u_fitMode;
+  uniform vec2 u_sizePx;
+  uniform float u_cornerRadiusPx;
+
+  ${SIMPLEX_NOISE_GLSL}
+
+  void main() {
+    float alpha = 1.0;
+    if (u_cornerRadiusPx > 0.5) {
+      vec2 qPx = (vUv - 0.5) * u_sizePx;
+      float cornerDist = sdRoundedBox(qPx, u_sizePx * 0.5, u_cornerRadiusPx);
+      alpha = 1.0 - smoothstep(-0.75, 0.75, cornerDist);
+      if (alpha <= 0.001) discard;
+    }
+
+    float cAspect = max(0.01, u_aspect);
+    float mAspect = max(0.01, u_mediaAspect);
+    vec2 uv = vUv - 0.5;
+
+    if (u_fitMode < 0.5) {
+      // Cover: fill frame edge-to-edge while preserving media aspect ratio
+      if (cAspect > mAspect) {
+        uv.y *= mAspect / cAspect;
+      } else {
+        uv.x *= cAspect / mAspect;
+      }
+      vec2 sampleUv = clamp(uv + 0.5, 0.0, 1.0);
+      vec3 col = texture2D(u_mediaTex, sampleUv).rgb;
+      gl_FragColor = vec4(col * alpha, alpha);
+    } else {
+      // Contain: show entire media frame cleanly inside subtle architectural matte
+      if (cAspect > mAspect) {
+        uv.x *= cAspect / mAspect;
+      } else {
+        uv.y *= mAspect / cAspect;
+      }
+      vec2 sampleUv = uv + 0.5;
+      vec3 matte = vec3(0.07, 0.08, 0.11);
+      bool inside = sampleUv.x >= 0.0 && sampleUv.x <= 1.0 && sampleUv.y >= 0.0 && sampleUv.y <= 1.0;
+      vec3 col = inside ? texture2D(u_mediaTex, clamp(sampleUv, 0.0, 1.0)).rgb : matte;
+      gl_FragColor = vec4(col * alpha, alpha);
+    }
   }
 `;
 

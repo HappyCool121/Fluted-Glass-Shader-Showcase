@@ -5,6 +5,8 @@ import {
   disposeSharedFlutedEngine,
   getSharedFlutedEngine,
 } from './FlutedBanner.js';
+import { MediaBackdropManager } from './mediaBackdrop.js';
+import { exportStudioAsset } from './videoExporter.js';
 import {
   GLASS_PATTERN_BY_ID,
   GLASS_TYPE_BY_ID,
@@ -17,11 +19,15 @@ import {
 import {
   DEFAULT_GLASS_SETTINGS,
   DEFAULT_PATTERN_ID,
+  EXPORT_QUALITY_PRESETS,
+  EXPORT_RESOLUTION_PRESETS,
   GLASS_PATTERN_UI_META,
   MAX_PALETTE_COLORS,
   MIN_PALETTE_COLORS,
   PATTERN_CONTROL_SPECS,
   SHOWCASE_DRIFT_RATE,
+  clampExportDimensions,
+  clampExportDuration,
   clampGlassSettings,
   clampPatternParams,
   clampSpeed,
@@ -30,6 +36,7 @@ import {
   createSavedDesign,
   deriveMultiColorPalette,
   formatAngleLabel,
+  formatAspectRatioLabel,
   formatFluteCountLabel,
   formatMultiplierLabel,
   formatPatternParamValue,
@@ -123,8 +130,55 @@ function initApp() {
   const studioSaveNameInput = document.getElementById('studio-save-name');
   const studioUpdateBtn = document.getElementById('studio-update-btn');
   const studioSaveNewBtn = document.getElementById('studio-save-new-btn');
+  const studioExportOpenBtn = document.getElementById('studio-export-open-btn');
   const studioRestorePresetBtn = document.getElementById('studio-restore-preset-btn');
   const studioDeleteDesignBtn = document.getElementById('studio-delete-design-btn');
+
+  // Backdrop source & custom media upload controls
+  const backdropSourceBtns = Array.from(document.querySelectorAll('[data-backdrop-source]'));
+  const proceduralWaveControlsEl = document.getElementById('procedural-wave-controls');
+  const customMediaControlsEl = document.getElementById('custom-media-controls');
+  const mediaDropzoneEl = document.getElementById('media-dropzone');
+  const mediaFileInput = document.getElementById('media-file-input');
+  const mediaLoadedCardEl = document.getElementById('media-loaded-card');
+  const mediaKindBadgeEl = document.getElementById('media-kind-badge');
+  const mediaFileNameEl = document.getElementById('media-file-name');
+  const mediaFileMetaEl = document.getElementById('media-file-meta');
+  const mediaReplaceBtn = document.getElementById('media-replace-btn');
+  const mediaRemoveBtn = document.getElementById('media-remove-btn');
+  const mediaErrorMsgEl = document.getElementById('media-error-msg');
+  const mediaFitBtns = Array.from(document.querySelectorAll('[data-media-fit]'));
+  const mediaTintBtns = Array.from(document.querySelectorAll('[data-media-tint]'));
+
+  // Export modal DOM refs
+  const exportModalEl = document.getElementById('export-modal');
+  const exportCloseBtn = document.getElementById('export-close-btn');
+  const exportCancelBtn = document.getElementById('export-cancel-btn');
+  const exportStartBtn = document.getElementById('export-start-btn');
+  const exportAspectBoxEl = document.getElementById('export-aspect-box');
+  const exportSummaryDimsEl = document.getElementById('export-summary-dims');
+  const exportSummaryMetaEl = document.getElementById('export-summary-meta');
+  const exportMpReadoutEl = document.getElementById('export-mp-readout');
+  const exportCatTabs = Array.from(document.querySelectorAll('[data-export-cat]'));
+  const exportPresetGridEl = document.getElementById('export-preset-grid');
+  const exportWidthInput = document.getElementById('export-width-input');
+  const exportHeightInput = document.getElementById('export-height-input');
+  const exportSwapDimsBtn = document.getElementById('export-swap-dims');
+  const exportFormatBtns = Array.from(document.querySelectorAll('[data-export-format]'));
+  const exportLayerBtns = Array.from(document.querySelectorAll('[data-export-layer]'));
+  const exportVideoOptionsEl = document.getElementById('export-video-options');
+  const exportFpsBtns = Array.from(document.querySelectorAll('[data-export-fps]'));
+  const exportQualityBtns = Array.from(document.querySelectorAll('[data-export-quality]'));
+  const exportDurBtns = Array.from(document.querySelectorAll('[data-export-dur]'));
+  const exportDurationInput = document.getElementById('export-duration-input');
+  const exportMatchVideoBtn = document.getElementById('export-match-video-btn');
+  const exportLoopRowEl = document.getElementById('export-loop-row');
+  const exportLoopToggleBtn = document.getElementById('export-loop-toggle');
+  const exportProgressWrapEl = document.getElementById('export-progress-wrap');
+  const exportProgressPhaseEl = document.getElementById('export-progress-phase');
+  const exportProgressPctEl = document.getElementById('export-progress-pct');
+  const exportProgressBarEl = document.getElementById('export-progress-bar');
+  const exportErrorMsgEl = document.getElementById('export-error-msg');
 
   // Studio control tabs & cards
   const controlTabBtns = Array.from(document.querySelectorAll('[data-control-tab]'));
@@ -294,6 +348,28 @@ function initApp() {
   let studioPlaying = query.pinnedTime === null && !reducedMotionQuery.matches;
   let activeControlTab = 'all';
   let mobileStudioStage = 'combined';
+
+  // Custom Video / Image backdrop state (Studio-only for preview & export)
+  const mediaManager = new MediaBackdropManager();
+  let studioBackdropSource = 'procedural'; // 'procedural' | 'media'
+  let mediaFitMode = 'cover'; // 'cover' | 'contain'
+  let mediaNeutralGlass = true;
+
+  // Export modal state
+  const exportState = {
+    category: 'landscape',
+    presetId: 'fhd_1080p',
+    width: 1920,
+    height: 1080,
+    format: 'mp4',
+    layer: 'combined',
+    fps: 60,
+    durationSec: 8,
+    seamlessLoop: true,
+    quality: 'high',
+    isExporting: false,
+    abortController: null,
+  };
 
   let renderedColorCount = -1;
   let draggedColorIndex = -1;
@@ -723,12 +799,18 @@ function initApp() {
   function applyStudioToBanners(force = true) {
     const patternInfo = PATTERN_BY_ID[studioPatternId] || PATTERNS[0];
     const activeParams = patternParamsByPattern[studioPatternId];
+    const useCustomMedia = studioBackdropSource === 'media' && mediaManager.hasMedia;
+    const mediaSource = useCustomMedia ? 'media' : 'procedural';
 
     if (studioWaveBanner) {
       studioWaveBanner.setPalette(studioPalette);
       studioWaveBanner.setPattern(patternInfo.index);
       studioWaveBanner.setPatternParams(activeParams);
       studioWaveBanner.setGlassSettings(glassSettings);
+      studioWaveBanner.setBackdropSource(mediaSource);
+      studioWaveBanner.setMediaBackdrop(mediaManager.texture, mediaManager.aspect);
+      studioWaveBanner.setMediaFitMode(mediaFitMode);
+      studioWaveBanner.setMediaNeutralGlass(mediaNeutralGlass);
     }
 
     if (studioGlassBanner) {
@@ -744,6 +826,10 @@ function initApp() {
       studioCombinedBanner.setGlassSettings(glassSettings);
       studioCombinedBanner.setGlassEnabled(glassEnabled);
       studioCombinedBanner.setCardLens(showPreviewCards);
+      studioCombinedBanner.setBackdropSource(mediaSource);
+      studioCombinedBanner.setMediaBackdrop(mediaManager.texture, mediaManager.aspect);
+      studioCombinedBanner.setMediaFitMode(mediaFitMode);
+      studioCombinedBanner.setMediaNeutralGlass(mediaNeutralGlass);
       if (showPreviewCards) {
         syncPreviewCardLensRect(false);
       }
@@ -1119,6 +1205,47 @@ function initApp() {
     syncStudioHeaderContext();
     syncControlTabVisibility();
 
+    // Backdrop source & custom media UI sync
+    const isMediaTab = studioBackdropSource === 'media';
+    const hasActiveMedia = isMediaTab && mediaManager.hasMedia;
+    for (const btn of backdropSourceBtns) {
+      btn.setAttribute('aria-pressed', String(btn.getAttribute('data-backdrop-source') === studioBackdropSource));
+    }
+    if (proceduralWaveControlsEl) proceduralWaveControlsEl.hidden = isMediaTab;
+    if (customMediaControlsEl) customMediaControlsEl.hidden = !isMediaTab;
+    if (mediaDropzoneEl) mediaDropzoneEl.hidden = mediaManager.hasMedia;
+    if (mediaLoadedCardEl) mediaLoadedCardEl.hidden = !mediaManager.hasMedia;
+    if (mediaManager.hasMedia) {
+      if (mediaKindBadgeEl) mediaKindBadgeEl.textContent = mediaManager.kind === 'video' ? 'VIDEO' : 'IMAGE';
+      if (mediaFileNameEl) mediaFileNameEl.textContent = mediaManager.fileName;
+      if (mediaFileMetaEl) {
+        const durPart = mediaManager.duration ? ` · ${mediaManager.duration.toFixed(1)}s` : '';
+        mediaFileMetaEl.textContent = `${mediaManager.width}×${mediaManager.height}${durPart}`;
+      }
+    }
+    for (const btn of mediaFitBtns) {
+      btn.setAttribute('aria-pressed', String(btn.getAttribute('data-media-fit') === mediaFitMode));
+    }
+    for (const btn of mediaTintBtns) {
+      const wantNeutral = btn.getAttribute('data-media-tint') === 'neutral';
+      btn.setAttribute('aria-pressed', String(wantNeutral === mediaNeutralGlass));
+    }
+    // Custom uploaded files stay Studio-only; guide users to Export when active
+    if (studioSaveNewBtn) {
+      studioSaveNewBtn.disabled = hasActiveMedia;
+      studioSaveNewBtn.title = hasActiveMedia
+        ? 'Uploaded videos/images are Studio-only — use Export to download'
+        : '';
+    }
+    if (studioUpdateBtn) {
+      studioUpdateBtn.disabled = hasActiveMedia;
+      studioUpdateBtn.title = hasActiveMedia
+        ? 'Uploaded videos/images cannot overwrite Showcase presets — use Export to download'
+        : '';
+    }
+    mediaManager.setPlaying(studioPlaying);
+    mediaManager.setPlaybackRate(studioSpeed);
+
     if (studioViewEl) {
       studioViewEl.dataset.playing = String(studioPlaying);
       studioViewEl.dataset.speed = studioSpeed.toFixed(2);
@@ -1240,17 +1367,20 @@ function initApp() {
 
     // Output stage badges (frames stay transparent so GPU-direct canvas shines through)
     if (stageWaveBadge) {
-      stageWaveBadge.textContent = `${patternInfo.name} · ${studioPalette.colors.length} colors · White ${formatMultiplierLabel(glassSettings.waveWhite)}`;
+      stageWaveBadge.textContent = hasActiveMedia
+        ? `${mediaManager.kind === 'video' ? 'Video' : 'Image'} · ${mediaManager.fileName}`
+        : `${patternInfo.name} · ${studioPalette.colors.length} colors · White ${formatMultiplierLabel(glassSettings.waveWhite)}`;
     }
     if (stageGlassBadge) {
       stageGlassBadge.textContent = `${glassTypInfo?.name || 'Reeded Convex'} · ${glassPatInfo?.name || 'C-Curve'} · ${formatFluteCountLabel(glassSettings.fluteCount)}`;
     }
     if (stageCombinedBadge) {
+      const srcLabel = hasActiveMedia ? mediaManager.fileName : patternInfo.name;
       const overlayNote = glassEnabled ? `${glassPatInfo?.name} × ${glassTypInfo?.name}` : 'Glass Bypassed';
-      stageCombinedBadge.textContent = `${patternInfo.name} · ${overlayNote}`;
+      stageCombinedBadge.textContent = `${srcLabel} · ${overlayNote}`;
     }
 
-    if (studioCardPattern) studioCardPattern.textContent = patternInfo.name;
+    if (studioCardPattern) studioCardPattern.textContent = hasActiveMedia ? mediaManager.fileName : patternInfo.name;
     if (studioCardPreset) {
       studioCardPreset.textContent = isCustomPalette
         ? `Custom · ${studioPalette.colors.length} stops`
@@ -1708,18 +1838,499 @@ function initApp() {
   togglePlayBtn?.addEventListener('click', () => {
     isPinned = false;
     studioPlaying = !studioPlaying;
+    mediaManager.setPlaying(studioPlaying);
     syncStudioUI();
     if (isLoopActive()) {
       startLoop();
     } else {
       cancelScheduledLoop();
-      renderActiveView(simTime, true);
+      renderActiveView(simTime);
     }
   });
 
   speedSlider?.addEventListener('input', (event) => {
     studioSpeed = clampSpeed(parseFloat(event.target.value));
+    mediaManager.setPlaybackRate(studioSpeed);
     syncStudioUI();
+  });
+
+  // =========================================================================
+  // CUSTOM VIDEO / IMAGE UPLOAD WIRING
+  // =========================================================================
+
+  function setMediaError(msg) {
+    if (!mediaErrorMsgEl) return;
+    if (!msg) {
+      mediaErrorMsgEl.hidden = true;
+      mediaErrorMsgEl.textContent = '';
+    } else {
+      mediaErrorMsgEl.hidden = false;
+      mediaErrorMsgEl.textContent = msg;
+    }
+  }
+
+  async function handleCustomMediaFile(file) {
+    if (!file) return;
+    setMediaError('');
+    try {
+      await mediaManager.loadFile(file);
+      studioBackdropSource = 'media';
+      mediaManager.setPlaybackRate(studioSpeed);
+      mediaManager.setPlaying(studioPlaying);
+      syncStudioUI();
+      applyStudioToBanners(true);
+      if (isLoopActive()) startLoop();
+      showToast(`Loaded ${mediaManager.kind}: “${mediaManager.fileName}”`, false);
+    } catch (err) {
+      setMediaError(err instanceof Error ? err.message : 'Failed to load media file.');
+    }
+  }
+
+  for (const btn of backdropSourceBtns) {
+    btn.addEventListener('click', () => {
+      const src = btn.getAttribute('data-backdrop-source');
+      if (src === 'procedural' || src === 'media') {
+        studioBackdropSource = src;
+        setMediaError('');
+        syncStudioUI();
+        applyStudioToBanners(true);
+      }
+    });
+  }
+
+  mediaDropzoneEl?.addEventListener('click', () => {
+    mediaFileInput?.click();
+  });
+
+  mediaDropzoneEl?.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      mediaFileInput?.click();
+    }
+  });
+
+  mediaDropzoneEl?.addEventListener('dragover', (event) => {
+    event.preventDefault();
+    mediaDropzoneEl.classList.add('is-dragover');
+  });
+
+  mediaDropzoneEl?.addEventListener('dragleave', () => {
+    mediaDropzoneEl.classList.remove('is-dragover');
+  });
+
+  mediaDropzoneEl?.addEventListener('drop', (event) => {
+    event.preventDefault();
+    mediaDropzoneEl.classList.remove('is-dragover');
+    const file = event.dataTransfer?.files?.[0];
+    if (file) handleCustomMediaFile(file);
+  });
+
+  mediaFileInput?.addEventListener('change', (event) => {
+    const file = event.target.files?.[0];
+    if (file) handleCustomMediaFile(file);
+    event.target.value = '';
+  });
+
+  mediaReplaceBtn?.addEventListener('click', () => {
+    mediaFileInput?.click();
+  });
+
+  mediaRemoveBtn?.addEventListener('click', () => {
+    mediaManager.clear();
+    setMediaError('');
+    syncStudioUI();
+    applyStudioToBanners(true);
+  });
+
+  for (const btn of mediaFitBtns) {
+    btn.addEventListener('click', () => {
+      const fit = btn.getAttribute('data-media-fit');
+      if (fit === 'cover' || fit === 'contain') {
+        mediaFitMode = fit;
+        syncStudioUI();
+        applyStudioToBanners(true);
+      }
+    });
+  }
+
+  for (const btn of mediaTintBtns) {
+    btn.addEventListener('click', () => {
+      mediaNeutralGlass = btn.getAttribute('data-media-tint') === 'neutral';
+      syncStudioUI();
+      applyStudioToBanners(true);
+    });
+  }
+
+  // =========================================================================
+  // EXPORT MODAL (Extensive Resolutions, Aspect Ratios, Seamless MP4/WebM/PNG)
+  // =========================================================================
+
+  function setExportError(msg) {
+    if (!exportErrorMsgEl) return;
+    if (!msg) {
+      exportErrorMsgEl.hidden = true;
+      exportErrorMsgEl.textContent = '';
+    } else {
+      exportErrorMsgEl.hidden = false;
+      exportErrorMsgEl.textContent = msg;
+    }
+  }
+
+  function renderExportPresetCards() {
+    if (!exportPresetGridEl) return;
+    exportPresetGridEl.innerHTML = '';
+    const list = EXPORT_RESOLUTION_PRESETS.filter((p) => p.category === exportState.category);
+    for (const preset of list) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'export-preset-btn';
+      btn.dataset.exportPreset = preset.id;
+      const isActive =
+        exportState.width === preset.width && exportState.height === preset.height;
+      btn.setAttribute('aria-pressed', String(isActive));
+      btn.disabled = exportState.isExporting;
+
+      const labelEl = document.createElement('span');
+      labelEl.className = 'export-preset-label';
+      labelEl.textContent = preset.label;
+
+      const subEl = document.createElement('span');
+      subEl.className = 'export-preset-sub';
+      subEl.textContent = preset.sublabel;
+
+      btn.appendChild(labelEl);
+      btn.appendChild(subEl);
+      btn.addEventListener('click', () => {
+        if (exportState.isExporting) return;
+        exportState.presetId = preset.id;
+        exportState.width = preset.width;
+        exportState.height = preset.height;
+        syncExportModalUI();
+      });
+      exportPresetGridEl.appendChild(btn);
+    }
+  }
+
+  function syncExportModalUI() {
+    const isImage = exportState.format === 'png' || exportState.format === 'jpeg';
+    const ratioLabel = formatAspectRatioLabel(exportState.width, exportState.height);
+    const mp = ((exportState.width * exportState.height) / 1_000_000).toFixed(2);
+    const useCustomVideo = studioBackdropSource === 'media' && mediaManager.kind === 'video';
+
+    for (const tab of exportCatTabs) {
+      tab.setAttribute('aria-selected', String(tab.getAttribute('data-export-cat') === exportState.category));
+      tab.disabled = exportState.isExporting;
+    }
+    renderExportPresetCards();
+
+    if (exportWidthInput && document.activeElement !== exportWidthInput) {
+      exportWidthInput.value = String(exportState.width);
+    }
+    if (exportHeightInput && document.activeElement !== exportHeightInput) {
+      exportHeightInput.value = String(exportState.height);
+    }
+    if (exportWidthInput) exportWidthInput.disabled = exportState.isExporting;
+    if (exportHeightInput) exportHeightInput.disabled = exportState.isExporting;
+    if (exportSwapDimsBtn) exportSwapDimsBtn.disabled = exportState.isExporting;
+
+    if (exportMpReadoutEl) exportMpReadoutEl.textContent = `${mp} MP`;
+    if (exportSummaryDimsEl) {
+      exportSummaryDimsEl.textContent = `${exportState.width} × ${exportState.height} · ${ratioLabel}`;
+    }
+
+    // Scale mini aspect box cleanly inside 72×52 stage
+    if (exportAspectBoxEl) {
+      const aspect = exportState.width / Math.max(1, exportState.height);
+      const maxW = 68;
+      const maxH = 48;
+      let boxW = maxW;
+      let boxH = maxW / aspect;
+      if (boxH > maxH) {
+        boxH = maxH;
+        boxW = maxH * aspect;
+      }
+      exportAspectBoxEl.style.width = `${Math.max(22, Math.round(boxW))}px`;
+      exportAspectBoxEl.style.height = `${Math.max(18, Math.round(boxH))}px`;
+      exportAspectBoxEl.textContent = ratioLabel;
+    }
+
+    const fmtNames = {
+      mp4: 'MP4 (H.264)',
+      webm: 'WebM (VP9)',
+      png: 'PNG Still',
+      jpeg: 'JPEG Still',
+    };
+    const qualitySpec = EXPORT_QUALITY_PRESETS[exportState.quality] || EXPORT_QUALITY_PRESETS.high;
+    if (exportSummaryMetaEl) {
+      if (isImage) {
+        exportSummaryMetaEl.textContent = `${fmtNames[exportState.format]} · Full-bleed lossless frame`;
+      } else {
+        const loopText = !useCustomVideo && exportState.seamlessLoop ? 'Seamless Loop' : 'Continuous';
+        exportSummaryMetaEl.textContent = `${fmtNames[exportState.format]} · ${exportState.fps} fps · ${exportState.durationSec}s · ${loopText} · ${qualitySpec.hint}`;
+      }
+    }
+
+    for (const btn of exportFormatBtns) {
+      btn.setAttribute('aria-pressed', String(btn.getAttribute('data-export-format') === exportState.format));
+      btn.disabled = exportState.isExporting;
+    }
+    for (const btn of exportLayerBtns) {
+      btn.setAttribute('aria-pressed', String(btn.getAttribute('data-export-layer') === exportState.layer));
+      btn.disabled = exportState.isExporting;
+    }
+    if (exportVideoOptionsEl) exportVideoOptionsEl.hidden = isImage;
+
+    for (const btn of exportFpsBtns) {
+      btn.setAttribute('aria-pressed', String(Number(btn.getAttribute('data-export-fps')) === exportState.fps));
+      btn.disabled = exportState.isExporting;
+    }
+    for (const btn of exportQualityBtns) {
+      btn.setAttribute('aria-pressed', String(btn.getAttribute('data-export-quality') === exportState.quality));
+      btn.disabled = exportState.isExporting;
+    }
+    for (const btn of exportDurBtns) {
+      btn.setAttribute('aria-pressed', String(Number(btn.getAttribute('data-export-dur')) === exportState.durationSec));
+      btn.disabled = exportState.isExporting;
+    }
+    if (exportDurationInput && document.activeElement !== exportDurationInput) {
+      exportDurationInput.value = String(exportState.durationSec);
+    }
+    if (exportDurationInput) exportDurationInput.disabled = exportState.isExporting;
+
+    if (exportMatchVideoBtn) {
+      const hasDur = useCustomVideo && Number.isFinite(mediaManager.duration) && mediaManager.duration > 0;
+      exportMatchVideoBtn.hidden = !hasDur;
+      if (hasDur) {
+        exportMatchVideoBtn.textContent = `Match Video (${mediaManager.duration.toFixed(1)}s)`;
+        exportMatchVideoBtn.disabled = exportState.isExporting;
+      }
+    }
+
+    if (exportLoopRowEl) {
+      exportLoopRowEl.hidden = useCustomVideo;
+    }
+    if (exportLoopToggleBtn) {
+      exportLoopToggleBtn.setAttribute('aria-pressed', String(exportState.seamlessLoop));
+      exportLoopToggleBtn.textContent = exportState.seamlessLoop ? 'Enabled' : 'Off';
+      exportLoopToggleBtn.disabled = exportState.isExporting;
+    }
+
+    if (exportStartBtn) {
+      exportStartBtn.disabled = exportState.isExporting;
+      exportStartBtn.textContent = exportState.isExporting
+        ? 'Exporting…'
+        : `Export ${exportState.format.toUpperCase()}`;
+    }
+    if (exportCancelBtn) {
+      exportCancelBtn.textContent = exportState.isExporting ? 'Abort Export' : 'Close';
+    }
+  }
+
+  function openExportModal() {
+    if (!exportModalEl) return;
+    setExportError('');
+    if (exportProgressWrapEl) exportProgressWrapEl.hidden = true;
+    exportModalEl.hidden = false;
+    syncExportModalUI();
+  }
+
+  function closeExportModal() {
+    if (!exportModalEl) return;
+    if (exportState.isExporting && exportState.abortController) {
+      exportState.abortController.abort();
+      return;
+    }
+    exportModalEl.hidden = true;
+  }
+
+  studioExportOpenBtn?.addEventListener('click', openExportModal);
+  exportCloseBtn?.addEventListener('click', closeExportModal);
+  exportCancelBtn?.addEventListener('click', closeExportModal);
+
+  exportModalEl?.addEventListener('click', (event) => {
+    if (event.target === exportModalEl && !exportState.isExporting) {
+      closeExportModal();
+    }
+  });
+
+  window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && exportModalEl && !exportModalEl.hidden && !exportState.isExporting) {
+      closeExportModal();
+    }
+  });
+
+  for (const tab of exportCatTabs) {
+    tab.addEventListener('click', () => {
+      if (exportState.isExporting) return;
+      const cat = tab.getAttribute('data-export-cat');
+      if (cat) {
+        exportState.category = cat;
+        syncExportModalUI();
+      }
+    });
+  }
+
+  const commitCustomDims = () => {
+    const isImage = exportState.format === 'png' || exportState.format === 'jpeg';
+    const clamped = clampExportDimensions(
+      Number(exportWidthInput?.value),
+      Number(exportHeightInput?.value),
+      !isImage,
+    );
+    exportState.width = clamped.width;
+    exportState.height = clamped.height;
+    exportState.presetId = null;
+    syncExportModalUI();
+  };
+
+  exportWidthInput?.addEventListener('change', commitCustomDims);
+  exportHeightInput?.addEventListener('change', commitCustomDims);
+
+  exportSwapDimsBtn?.addEventListener('click', () => {
+    if (exportState.isExporting) return;
+    const prevW = exportState.width;
+    exportState.width = exportState.height;
+    exportState.height = prevW;
+    exportState.presetId = null;
+    syncExportModalUI();
+  });
+
+  for (const btn of exportFormatBtns) {
+    btn.addEventListener('click', () => {
+      if (exportState.isExporting) return;
+      const fmt = btn.getAttribute('data-export-format');
+      if (fmt) {
+        exportState.format = fmt;
+        const isImage = fmt === 'png' || fmt === 'jpeg';
+        const clamped = clampExportDimensions(exportState.width, exportState.height, !isImage);
+        exportState.width = clamped.width;
+        exportState.height = clamped.height;
+        syncExportModalUI();
+      }
+    });
+  }
+
+  for (const btn of exportLayerBtns) {
+    btn.addEventListener('click', () => {
+      if (exportState.isExporting) return;
+      const lyr = btn.getAttribute('data-export-layer');
+      if (lyr) {
+        exportState.layer = lyr;
+        syncExportModalUI();
+      }
+    });
+  }
+
+  for (const btn of exportFpsBtns) {
+    btn.addEventListener('click', () => {
+      if (exportState.isExporting) return;
+      const fps = Number(btn.getAttribute('data-export-fps'));
+      if (fps) {
+        exportState.fps = fps;
+        syncExportModalUI();
+      }
+    });
+  }
+
+  for (const btn of exportQualityBtns) {
+    btn.addEventListener('click', () => {
+      if (exportState.isExporting) return;
+      const q = btn.getAttribute('data-export-quality');
+      if (q) {
+        exportState.quality = q;
+        syncExportModalUI();
+      }
+    });
+  }
+
+  for (const btn of exportDurBtns) {
+    btn.addEventListener('click', () => {
+      if (exportState.isExporting) return;
+      const d = Number(btn.getAttribute('data-export-dur'));
+      if (d) {
+        exportState.durationSec = clampExportDuration(d);
+        syncExportModalUI();
+      }
+    });
+  }
+
+  exportDurationInput?.addEventListener('change', () => {
+    exportState.durationSec = clampExportDuration(Number(exportDurationInput.value));
+    syncExportModalUI();
+  });
+
+  exportMatchVideoBtn?.addEventListener('click', () => {
+    if (exportState.isExporting || !mediaManager.duration) return;
+    exportState.durationSec = clampExportDuration(mediaManager.duration);
+    syncExportModalUI();
+  });
+
+  exportLoopToggleBtn?.addEventListener('click', () => {
+    if (exportState.isExporting) return;
+    exportState.seamlessLoop = !exportState.seamlessLoop;
+    syncExportModalUI();
+  });
+
+  exportStartBtn?.addEventListener('click', async () => {
+    if (exportState.isExporting) return;
+    setExportError('');
+    exportState.isExporting = true;
+    exportState.abortController = new AbortController();
+    if (exportProgressWrapEl) exportProgressWrapEl.hidden = false;
+    if (exportProgressBarEl) exportProgressBarEl.style.width = '2%';
+    if (exportProgressPctEl) exportProgressPctEl.textContent = '0%';
+    if (exportProgressPhaseEl) exportProgressPhaseEl.textContent = 'Initializing offscreen WebGL…';
+    syncExportModalUI();
+
+    try {
+      const designName =
+        studioSaveNameInput?.value.trim() ||
+        (studioBackdropSource === 'media' && mediaManager.hasMedia
+          ? mediaManager.fileName.replace(/\.[^.]+$/, '')
+          : THEME_BY_ID[studioPresetId]?.name || 'fluted-glass');
+
+      const result = await exportStudioAsset({
+        format: exportState.format,
+        width: exportState.width,
+        height: exportState.height,
+        fps: exportState.fps,
+        durationSec: exportState.durationSec,
+        seamlessLoop: exportState.seamlessLoop,
+        quality: exportState.quality,
+        layer: exportState.layer,
+        name: designName,
+        palette: studioPalette,
+        patternId: studioPatternId,
+        patternParams: patternParamsByPattern[studioPatternId],
+        glassSettings,
+        glassEnabled,
+        speed: studioSpeed,
+        startTime: simTime,
+        backdropSource: studioBackdropSource,
+        mediaMeta: mediaManager.getSnapshotMeta(),
+        mediaFitMode,
+        mediaNeutralGlass,
+        signal: exportState.abortController.signal,
+        onProgress: ({ percent, phase }) => {
+          if (exportProgressBarEl) exportProgressBarEl.style.width = `${percent}%`;
+          if (exportProgressPctEl) exportProgressPctEl.textContent = `${percent}%`;
+          if (exportProgressPhaseEl) exportProgressPhaseEl.textContent = phase;
+        },
+      });
+
+      showToast(`Exported ${result.filename}`, false);
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        setExportError('Export cancelled.');
+      } else {
+        console.error('Export failed:', err);
+        setExportError(err instanceof Error ? err.message : 'Export failed.');
+      }
+    } finally {
+      exportState.isExporting = false;
+      exportState.abortController = null;
+      syncExportModalUI();
+    }
   });
 
   // Glass Optics controls wiring
@@ -1889,6 +2500,7 @@ function initApp() {
     window.clearTimeout(copyResetTimer);
     window.clearTimeout(copyPaletteTimer);
     cardLensResizeObserver?.disconnect();
+    mediaManager.dispose();
     disposeShowcaseBanners();
     disposeStudioBanners();
     disposeSharedFlutedEngine();

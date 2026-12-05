@@ -6,11 +6,14 @@ import {
   DEFAULT_GLASS_TYPE_ID,
   DEFAULT_PATTERN_ID,
   DEFAULT_REFRACTION,
+  EXPORT_RESOLUTION_PRESETS,
   MAX_PALETTE_COLORS,
   MIN_PALETTE_COLORS,
   PATTERN_CONTROL_SPECS,
   PATTERN_IDS,
   SHOWCASE_DRIFT_RATE,
+  clampExportDimensions,
+  clampExportDuration,
   clampGlassSettings,
   clampPatternParams,
   clampRefraction,
@@ -25,6 +28,7 @@ import {
   estimateFluteCount,
   fluteCountToFreq,
   formatAngleLabel,
+  formatAspectRatioLabel,
   formatFluteCountLabel,
   formatPatternParamValue,
   formatRefractionLabel,
@@ -475,4 +479,33 @@ test('preset overrides, hash routing, and effective aspect ratio helpers work de
   assert.equal(computeEffectiveAspect(300, 500), 1.25);
   assert.equal(computeEffectiveAspect(1000, 500), 2);
   assert.equal(computeEffectiveAspect(2000, 200), 4.2);
+});
+
+test('export presets, dimension clamping, duration clamping, and aspect labels are valid', () => {
+  assert.ok(EXPORT_RESOLUTION_PRESETS.length >= 16);
+  const categories = new Set(EXPORT_RESOLUTION_PRESETS.map((p) => p.category));
+  assert.deepEqual(
+    [...categories].sort(),
+    ['landscape', 'social', 'ultrawide', 'vertical'],
+  );
+
+  for (const preset of EXPORT_RESOLUTION_PRESETS) {
+    assert.equal(preset.width % 2, 0, `${preset.id}.width must be even`);
+    assert.equal(preset.height % 2, 0, `${preset.id}.height must be even`);
+    assert.ok(preset.width >= 256 && preset.width <= 3840);
+    assert.ok(preset.height >= 256 && preset.height <= 3840);
+  }
+
+  assert.deepEqual(clampExportDimensions(1921, 1081, true), { width: 1920, height: 1080 });
+  assert.deepEqual(clampExportDimensions(1921, 1081, false), { width: 1921, height: 1081 });
+  assert.deepEqual(clampExportDimensions(50, 9999, true), { width: 256, height: 3840 });
+  assert.equal(clampExportDuration(0.2), 1);
+  assert.equal(clampExportDuration(120), 60);
+  assert.equal(clampExportDuration(8.5), 8.5);
+
+  assert.equal(formatAspectRatioLabel(1920, 1080), '16:9');
+  assert.equal(formatAspectRatioLabel(1080, 1920), '9:16');
+  assert.equal(formatAspectRatioLabel(1080, 1080), '1:1');
+  assert.equal(formatAspectRatioLabel(1080, 1350), '4:5');
+  assert.equal(formatAspectRatioLabel(1920, 540), '3.56:1');
 });

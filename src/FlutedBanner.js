@@ -3,6 +3,7 @@ import {
   BACKDROP_FRAGMENT_SHADER,
   FLUTED_GLASS_FRAGMENT_SHADER,
   FLUTED_VERTEX_SHADER,
+  MEDIA_BACKDROP_FRAGMENT_SHADER,
 } from './flutedShader.js';
 import { GLASS_PATTERN_BY_ID, GLASS_TYPE_BY_ID, SHARED_GEOMETRY, hexToSrgbTuple } from './themes.js';
 import {
@@ -130,6 +131,8 @@ class SharedFlutedEngine {
       u_paletteCount: { value: 3 },
       u_sizePx: { value: new THREE.Vector2(800, 260) },
       u_cornerRadiusPx: { value: 0.0 },
+      u_loopMode: { value: 0.0 },
+      u_loopDuration: { value: 10.0 },
     };
 
     this.backdropScene = new THREE.Scene();
@@ -142,6 +145,26 @@ class SharedFlutedEngine {
       transparent: false,
     });
     this.backdropScene.add(new THREE.Mesh(this.geometry, this.backdropMaterial));
+
+    this.mediaUniforms = {
+      u_mediaTex: { value: null },
+      u_aspect: { value: SHARED_GEOMETRY.aspectRatio },
+      u_mediaAspect: { value: 16 / 9 },
+      u_fitMode: { value: 0.0 },
+      u_sizePx: { value: new THREE.Vector2(800, 260) },
+      u_cornerRadiusPx: { value: 0.0 },
+    };
+
+    this.mediaScene = new THREE.Scene();
+    this.mediaMaterial = new THREE.ShaderMaterial({
+      uniforms: this.mediaUniforms,
+      vertexShader: FLUTED_VERTEX_SHADER,
+      fragmentShader: MEDIA_BACKDROP_FRAGMENT_SHADER,
+      depthTest: false,
+      depthWrite: false,
+      transparent: false,
+    });
+    this.mediaScene.add(new THREE.Mesh(this.geometry, this.mediaMaterial));
 
     this.glassUniforms = {
       u_backdropTex: { value: this.backdropTarget.texture },
@@ -295,6 +318,11 @@ class SharedFlutedEngine {
       const gs = banner.glassSettings;
       const cornerRadius = banner.cornerRadiusPx;
 
+      const useMedia = banner.backdropSource === 'media' && Boolean(banner.mediaTexture);
+      if (useMedia && banner.mediaTexture.isVideoTexture) {
+        banner.mediaTexture.needsUpdate = true;
+      }
+
       if (mode === 'glass_only') {
         const glassPat = GLASS_PATTERN_BY_ID[gs.glassPattern];
         const glassTyp = GLASS_TYPE_BY_ID[gs.glassType];
@@ -320,13 +348,17 @@ class SharedFlutedEngine {
         this.renderer.setScissor(scLeft, scBottom, scW, scH);
         this.renderer.render(this.glassScene, this.camera);
       } else if (mode === 'wave_only' || !banner.glassEnabled) {
-        this.uploadBackdropUniforms(banner, aspect, vpW, vpH, cornerRadius);
+        if (useMedia) {
+          this.uploadMediaUniforms(banner, aspect, vpW, vpH, cornerRadius);
+        } else {
+          this.uploadBackdropUniforms(banner, aspect, vpW, vpH, cornerRadius);
+        }
 
         this.renderer.setRenderTarget(null);
         this.renderer.setScissorTest(true);
         this.renderer.setViewport(vpX, vpY, vpW, vpH);
         this.renderer.setScissor(scLeft, scBottom, scW, scH);
-        this.renderer.render(this.backdropScene, this.camera);
+        this.renderer.render(useMedia ? this.mediaScene : this.backdropScene, this.camera);
       } else {
         // Full-res Pass 1 into grow-only offscreen WebGLRenderTarget (raw texel viewport)
         const scale = banner.backdropScale ?? 1.0;
@@ -334,12 +366,16 @@ class SharedFlutedEngine {
         const bh = Math.max(2, Math.round(vpH * dpr * scale));
         this.ensureBackdropMinSize(bw, bh);
 
-        this.uploadBackdropUniforms(banner, aspect, bw, bh, 0.0);
+        if (useMedia) {
+          this.uploadMediaUniforms(banner, aspect, bw, bh, 0.0);
+        } else {
+          this.uploadBackdropUniforms(banner, aspect, bw, bh, 0.0);
+        }
         this.backdropTarget.viewport.set(0, 0, bw, bh);
         this.backdropTarget.scissor.set(0, 0, bw, bh);
         this.backdropTarget.scissorTest = true;
         this.renderer.setRenderTarget(this.backdropTarget);
-        this.renderer.render(this.backdropScene, this.camera);
+        this.renderer.render(useMedia ? this.mediaScene : this.backdropScene, this.camera);
 
         // Pass 2 directly into screen swapchain with antialiased rounded corners
         this.glassUniforms.u_backdropUvScale.value.set(
@@ -352,7 +388,8 @@ class SharedFlutedEngine {
         );
         this.glassUniforms.u_sizePx.value.set(vpW, vpH);
         this.glassUniforms.u_cornerRadiusPx.value = cornerRadius;
-        this.uploadGlassUniforms(banner, aspect, this.backdropTarget.texture, 1.0, 0.0);
+        const neutralVal = useMedia && banner.mediaNeutralGlass ? 0.85 : 0.0;
+        this.uploadGlassUniforms(banner, aspect, this.backdropTarget.texture, 1.0, neutralVal);
 
         this.renderer.setRenderTarget(null);
         this.renderer.setScissorTest(true);
@@ -403,6 +440,18 @@ class SharedFlutedEngine {
       banner.patternParams[2],
       banner.patternParams[3],
     );
+    u.u_sizePx.value.set(sizeW, sizeH);
+    u.u_cornerRadiusPx.value = cornerRadiusPx;
+    u.u_loopMode.value = 0.0;
+    u.u_loopDuration.value = 10.0;
+  }
+
+  uploadMediaUniforms(banner, aspect, sizeW, sizeH, cornerRadiusPx) {
+    const u = this.mediaUniforms;
+    u.u_mediaTex.value = banner.mediaTexture;
+    u.u_aspect.value = aspect;
+    u.u_mediaAspect.value = banner.mediaAspect || 16 / 9;
+    u.u_fitMode.value = banner.mediaFitMode === 'contain' ? 1.0 : 0.0;
     u.u_sizePx.value.set(sizeW, sizeH);
     u.u_cornerRadiusPx.value = cornerRadiusPx;
   }
@@ -477,6 +526,7 @@ class SharedFlutedEngine {
     this.backdropTarget.dispose();
     this.geometry.dispose();
     this.backdropMaterial.dispose();
+    this.mediaMaterial.dispose();
     this.glassMaterial.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -557,6 +607,12 @@ export class FlutedBanner {
     this.cardLens = false;
     this.cardRect = [0, -0.2, 0.5, 0.35];
     this.cardRadius = 0.072;
+
+    this.backdropSource = 'procedural'; // 'procedural' | 'media'
+    this.mediaTexture = null;
+    this.mediaAspect = 16 / 9;
+    this.mediaFitMode = 'cover'; // 'cover' | 'contain'
+    this.mediaNeutralGlass = true;
 
     this.cssWidth = 0;
     this.cssHeight = 0;
@@ -641,6 +697,23 @@ export class FlutedBanner {
 
   setTime(seconds) {
     this.time = seconds * this.speedMultiplier;
+  }
+
+  setBackdropSource(source) {
+    this.backdropSource = source === 'media' ? 'media' : 'procedural';
+  }
+
+  setMediaBackdrop(texture, mediaAspect = 16 / 9) {
+    this.mediaTexture = texture || null;
+    this.mediaAspect = Number.isFinite(mediaAspect) && mediaAspect > 0 ? mediaAspect : 16 / 9;
+  }
+
+  setMediaFitMode(mode) {
+    this.mediaFitMode = mode === 'contain' ? 'contain' : 'cover';
+  }
+
+  setMediaNeutralGlass(enabled) {
+    this.mediaNeutralGlass = Boolean(enabled);
   }
 
   getGLContext() {

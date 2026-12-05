@@ -1013,6 +1013,104 @@ export function computeEffectiveAspect(width: number, height: number): number {
   return Math.max(1.25, Math.min(4.2, width / height));
 }
 
+export type ExportCategory = 'landscape' | 'vertical' | 'social' | 'ultrawide';
+export type ExportFormat = 'mp4' | 'webm' | 'png' | 'jpeg';
+export type ExportLayer = 'combined' | 'wave_only' | 'glass_only';
+export type ExportQuality = 'standard' | 'high' | 'master';
+
+export interface ExportResolutionPreset {
+  id: string;
+  label: string;
+  sublabel: string;
+  category: ExportCategory;
+  width: number;
+  height: number;
+}
+
+export const EXPORT_RESOLUTION_PRESETS: readonly ExportResolutionPreset[] = [
+  // Landscape (16:9)
+  { id: 'hd_720p', label: '720p HD', sublabel: '1280×720 · 16:9', category: 'landscape', width: 1280, height: 720 },
+  { id: 'fhd_1080p', label: '1080p Full HD', sublabel: '1920×1080 · 16:9', category: 'landscape', width: 1920, height: 1080 },
+  { id: 'qhd_1440p', label: '1440p QHD', sublabel: '2560×1440 · 16:9', category: 'landscape', width: 2560, height: 1440 },
+  { id: 'uhd_4k', label: '4K UHD', sublabel: '3840×2160 · 16:9', category: 'landscape', width: 3840, height: 2160 },
+
+  // Vertical / Mobile (9:16)
+  { id: 'vert_720p', label: 'Vertical HD', sublabel: '720×1280 · 9:16', category: 'vertical', width: 720, height: 1280 },
+  { id: 'vert_1080p', label: 'Reels / TikTok', sublabel: '1080×1920 · 9:16', category: 'vertical', width: 1080, height: 1920 },
+  { id: 'vert_1440p', label: 'Mobile QHD', sublabel: '1440×2560 · 9:16', category: 'vertical', width: 1440, height: 2560 },
+  { id: 'vert_4k', label: '4K Vertical', sublabel: '2160×3840 · 9:16', category: 'vertical', width: 2160, height: 3840 },
+
+  // Social & Portrait
+  { id: 'square_1080', label: 'Square 1:1', sublabel: '1080×1080 · 1:1', category: 'social', width: 1080, height: 1080 },
+  { id: 'ig_portrait', label: 'Portrait 4:5', sublabel: '1080×1350 · 4:5', category: 'social', width: 1080, height: 1350 },
+  { id: 'classic_4_3', label: 'Classic 4:3', sublabel: '1440×1080 · 4:3', category: 'social', width: 1440, height: 1080 },
+  { id: 'og_card', label: 'Social / OG Card', sublabel: '1200×630 · 1.9:1', category: 'social', width: 1200, height: 630 },
+
+  // Web Banners & Ultrawide
+  { id: 'hero_banner', label: 'Hero Banner', sublabel: '1920×540 · 3.55:1', category: 'ultrawide', width: 1920, height: 540 },
+  { id: 'x_header', label: 'Header 3:1', sublabel: '1500×500 · 3:1', category: 'ultrawide', width: 1500, height: 500 },
+  { id: 'ultrawide_21_9', label: 'Ultrawide 21:9', sublabel: '2560×1080 · 21:9', category: 'ultrawide', width: 2560, height: 1080 },
+  { id: 'uwqhd', label: 'UWQHD', sublabel: '3440×1440 · 21:9', category: 'ultrawide', width: 3440, height: 1440 },
+];
+
+export const EXPORT_QUALITY_PRESETS: Record<ExportQuality, { label: string; bitrate: number; hint: string }> = {
+  standard: { label: 'Standard', bitrate: 8_000_000, hint: '8 Mbps' },
+  high: { label: 'High', bitrate: 18_000_000, hint: '18 Mbps' },
+  master: { label: 'Master', bitrate: 35_000_000, hint: '35 Mbps' },
+};
+
+export const MIN_EXPORT_DIM = 256;
+export const MAX_EXPORT_DIM = 3840;
+export const MIN_EXPORT_DURATION = 1;
+export const MAX_EXPORT_DURATION = 60;
+
+/**
+ * Clamp export pixel dimensions into safe [256, 3840] bounds.
+ * When `forceEven` is true (required for H.264/VP9 YUV420 encoders), rounds to nearest even integer.
+ */
+export function clampExportDimensions(
+  width: number,
+  height: number,
+  forceEven = true,
+): { width: number; height: number } {
+  const clampOne = (val: number, fallback: number) => {
+    const safe = Number.isFinite(val) ? Math.round(val) : fallback;
+    const bounded = Math.min(MAX_EXPORT_DIM, Math.max(MIN_EXPORT_DIM, safe));
+    return forceEven ? Math.max(MIN_EXPORT_DIM, bounded - (bounded % 2)) : bounded;
+  };
+  return {
+    width: clampOne(width, 1920),
+    height: clampOne(height, 1080),
+  };
+}
+
+export function clampExportDuration(seconds: number): number {
+  return clampRange(seconds, MIN_EXPORT_DURATION, MAX_EXPORT_DURATION, 8, 1);
+}
+
+/**
+ * Format a concise human-readable aspect ratio string (e.g. "16:9", "9:16", "1:1", "3.55:1").
+ */
+export function formatAspectRatioLabel(width: number, height: number): string {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return '16:9';
+  }
+  const w = Math.round(width);
+  const h = Math.round(height);
+  const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+  const d = gcd(w, h);
+  const rw = w / d;
+  const rh = h / d;
+  if (rw <= 25 && rh <= 25) {
+    return `${rw}:${rh}`;
+  }
+  const ratio = w / h;
+  if (ratio >= 1) {
+    return `${ratio.toFixed(2).replace(/\.00$/, '')}:1`;
+  }
+  return `1:${(h / w).toFixed(2).replace(/\.00$/, '')}`;
+}
+
 /**
  * Estimate visible flute count across the horizontal midline (p.y = 0)
  * given container aspect ratio, slant angle (rad), and flute frequency.

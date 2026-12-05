@@ -69,6 +69,12 @@
             />
             <button id="studio-update-btn" type="button" class="btn btn--primary" hidden>Update Preset</button>
             <button id="studio-save-new-btn" type="button" class="btn btn--primary">Save to Showcase</button>
+            <button id="studio-export-open-btn" type="button" class="btn btn--subtle" aria-haspopup="dialog">
+              <svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                <path d="M8 2.5v7.5m0 0-2.8-2.8M8 10l2.8-2.8M2.5 12.5h11" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span>Export</span>
+            </button>
             <button id="studio-restore-preset-btn" type="button" class="btn btn--subtle" hidden>Restore Default</button>
             <button id="studio-delete-design-btn" type="button" class="btn btn--danger" hidden>Delete</button>
           </div>
@@ -151,6 +157,14 @@
               </div>
             </div>
 
+            <!-- Backdrop Source Switcher (Procedural Wave vs Uploaded Video / Image) -->
+            <div class="source-switcher" role="group" aria-label="Backdrop source type">
+              <button type="button" class="source-switch-btn" data-backdrop-source="procedural" aria-pressed="true">Procedural Wave</button>
+              <button type="button" class="source-switch-btn" data-backdrop-source="media" aria-pressed="false">Upload Video / Image</button>
+            </div>
+
+            <!-- PROCEDURAL WAVE CONTROLS -->
+            <div id="procedural-wave-controls" class="control-stack">
             <!-- Palette Presets -->
             <div class="control-group">
               <div class="control-group-head">
@@ -231,6 +245,62 @@
                     <output id="wave-white-value" for="wave-white-slider" class="slider-readout">0.70×</output>
                   </div>
                   <input id="wave-white-slider" class="studio-slider" type="range" min="0" max="1.5" step="0.05" value="0.7" />
+                </div>
+              </div>
+            </div>
+            </div>
+
+            <!-- CUSTOM MEDIA UPLOAD CONTROLS (Video / Image Backdrop) -->
+            <div id="custom-media-controls" class="control-stack" hidden>
+              <div class="control-group">
+                <div class="control-group-head">
+                  <span class="control-group-label">Custom Background File</span>
+                  <span class="control-group-meta">Studio preview &amp; export only</span>
+                </div>
+
+                <div id="media-dropzone" class="media-dropzone" role="button" tabindex="0" aria-label="Upload a custom video or image background">
+                  <input id="media-file-input" type="file" accept="video/*,image/*" hidden />
+                  <svg class="media-dropzone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                    <path d="M12 16V4m0 0-4 4m4-4 4 4M4 16.5v1.75A1.75 1.75 0 0 0 5.75 20h12.5A1.75 1.75 0 0 0 20 18.25V16.5" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                  <span class="media-dropzone-title">Drop a video or image here, or click to browse</span>
+                  <span class="media-dropzone-sub">MP4, WebM, MOV, PNG, JPG, WebP — processed 100% locally</span>
+                </div>
+
+                <div id="media-loaded-card" class="media-loaded-card" hidden>
+                  <div class="media-loaded-info">
+                    <div class="media-loaded-title-row">
+                      <span id="media-kind-badge" class="media-kind-badge">VIDEO</span>
+                      <span id="media-file-name" class="media-file-name">clip.mp4</span>
+                    </div>
+                    <span id="media-file-meta" class="media-file-meta">1920×1080 · 8.0s</span>
+                  </div>
+                  <div class="media-loaded-actions">
+                    <button id="media-replace-btn" type="button" class="btn btn--xs">Replace</button>
+                    <button id="media-remove-btn" type="button" class="btn btn--xs btn--danger">Remove</button>
+                  </div>
+                </div>
+
+                <p id="media-error-msg" class="inline-error" hidden></p>
+              </div>
+
+              <div class="control-group">
+                <div class="control-group-head">
+                  <span class="control-group-label">Framing</span>
+                </div>
+                <div class="pill-wrap" role="group" aria-label="Media framing mode">
+                  <button type="button" class="pill-btn" data-media-fit="cover" aria-pressed="true">Cover (Fill)</button>
+                  <button type="button" class="pill-btn" data-media-fit="contain" aria-pressed="false">Contain (Fit)</button>
+                </div>
+              </div>
+
+              <div class="control-group">
+                <div class="control-group-head">
+                  <span class="control-group-label">Glass Surface Tint</span>
+                </div>
+                <div class="pill-wrap" role="group" aria-label="Glass tint mode over custom media">
+                  <button type="button" class="pill-btn" data-media-tint="neutral" aria-pressed="true">Neutral Optical Glass</button>
+                  <button type="button" class="pill-btn" data-media-tint="palette" aria-pressed="false">Palette Tinted Glass</button>
                 </div>
               </div>
             </div>
@@ -486,6 +556,161 @@
         </section>
       </div>
     </main>
+
+    <!-- Export Video & Image Modal -->
+    <div id="export-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="export-modal-title" hidden>
+      <div class="modal-card">
+        <div class="modal-head">
+          <div>
+            <h2 id="export-modal-title" class="modal-title">Export Studio Asset</h2>
+            <p class="modal-subtitle">Offline frame-by-frame WebGL rendering — zero dropped frames</p>
+          </div>
+          <button id="export-close-btn" type="button" class="modal-close-btn" aria-label="Close export modal">×</button>
+        </div>
+
+        <div class="modal-body">
+          <!-- Aspect Preview & Summary Strip -->
+          <div class="export-summary-bar">
+            <div class="export-aspect-stage" aria-hidden="true">
+              <div id="export-aspect-box" class="export-aspect-box">16:9</div>
+            </div>
+            <div class="export-summary-text">
+              <div id="export-summary-dims" class="export-summary-dims">1920 × 1080 · 16:9</div>
+              <div id="export-summary-meta" class="export-summary-meta">MP4 (H.264) · 60 fps · 8.0s · Seamless Loop · 18 Mbps</div>
+            </div>
+          </div>
+
+          <!-- Resolution & Aspect Ratio Presets -->
+          <div class="control-group">
+            <div class="control-group-head">
+              <span class="control-group-label">Resolution &amp; Aspect Ratio</span>
+              <span id="export-mp-readout" class="control-group-meta">2.07 MP</span>
+            </div>
+
+            <div class="export-cat-tabs" role="tablist" aria-label="Resolution categories">
+              <button type="button" class="export-cat-tab" data-export-cat="landscape" aria-selected="true">Landscape</button>
+              <button type="button" class="export-cat-tab" data-export-cat="vertical" aria-selected="false">Vertical</button>
+              <button type="button" class="export-cat-tab" data-export-cat="social" aria-selected="false">Social</button>
+              <button type="button" class="export-cat-tab" data-export-cat="ultrawide" aria-selected="false">Ultrawide</button>
+            </div>
+
+            <div id="export-preset-grid" class="export-preset-grid" role="group" aria-label="Resolution presets"></div>
+
+            <div class="export-custom-dims">
+              <label class="dim-field">
+                <span class="dim-field-label">Width</span>
+                <input id="export-width-input" class="dim-input" type="number" min="256" max="3840" step="2" value="1920" />
+              </label>
+              <span class="dim-sep" aria-hidden="true">×</span>
+              <label class="dim-field">
+                <span class="dim-field-label">Height</span>
+                <input id="export-height-input" class="dim-input" type="number" min="256" max="3840" step="2" value="1080" />
+              </label>
+              <button id="export-swap-dims" type="button" class="btn btn--subtle btn--compact" title="Swap width and height">⇄ Swap</button>
+            </div>
+          </div>
+
+          <!-- Format & Layer -->
+          <div class="export-two-col">
+            <div class="control-group">
+              <div class="control-group-head">
+                <span class="control-group-label">Format</span>
+              </div>
+              <div class="pill-wrap" role="group" aria-label="Export file format">
+                <button type="button" class="pill-btn" data-export-format="mp4" aria-pressed="true">MP4 (H.264)</button>
+                <button type="button" class="pill-btn" data-export-format="webm" aria-pressed="false">WebM (VP9)</button>
+                <button type="button" class="pill-btn" data-export-format="png" aria-pressed="false">PNG</button>
+                <button type="button" class="pill-btn" data-export-format="jpeg" aria-pressed="false">JPEG</button>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <div class="control-group-head">
+                <span class="control-group-label">Output Layer</span>
+              </div>
+              <div class="pill-wrap" role="group" aria-label="Shader layer to export">
+                <button type="button" class="pill-btn" data-export-layer="combined" aria-pressed="true">Combined</button>
+                <button type="button" class="pill-btn" data-export-layer="wave_only" aria-pressed="false">Backdrop</button>
+                <button type="button" class="pill-btn" data-export-layer="glass_only" aria-pressed="false">Glass Only</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Video-Specific Settings -->
+          <div id="export-video-options" class="control-stack">
+            <div class="export-two-col">
+              <div class="control-group">
+                <div class="control-group-head">
+                  <span class="control-group-label">Frame Rate</span>
+                </div>
+                <div class="pill-wrap" role="group" aria-label="Video frame rate">
+                  <button type="button" class="pill-btn" data-export-fps="24" aria-pressed="false">24 fps</button>
+                  <button type="button" class="pill-btn" data-export-fps="30" aria-pressed="false">30 fps</button>
+                  <button type="button" class="pill-btn" data-export-fps="60" aria-pressed="true">60 fps</button>
+                </div>
+              </div>
+
+              <div class="control-group">
+                <div class="control-group-head">
+                  <span class="control-group-label">Bitrate Quality</span>
+                </div>
+                <div class="pill-wrap" role="group" aria-label="Video bitrate quality">
+                  <button type="button" class="pill-btn" data-export-quality="standard" aria-pressed="false">Standard</button>
+                  <button type="button" class="pill-btn" data-export-quality="high" aria-pressed="true">High</button>
+                  <button type="button" class="pill-btn" data-export-quality="master" aria-pressed="false">Master</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <div class="control-group-head">
+                <span class="control-group-label">Duration</span>
+                <button id="export-match-video-btn" type="button" class="inline-action-btn" hidden>Match Video Length</button>
+              </div>
+              <div class="export-duration-row">
+                <div class="pill-wrap" role="group" aria-label="Duration presets">
+                  <button type="button" class="pill-btn" data-export-dur="4" aria-pressed="false">4s</button>
+                  <button type="button" class="pill-btn" data-export-dur="6" aria-pressed="false">6s</button>
+                  <button type="button" class="pill-btn" data-export-dur="8" aria-pressed="true">8s</button>
+                  <button type="button" class="pill-btn" data-export-dur="10" aria-pressed="false">10s</button>
+                  <button type="button" class="pill-btn" data-export-dur="15" aria-pressed="false">15s</button>
+                </div>
+                <label class="dur-custom-field">
+                  <input id="export-duration-input" class="dim-input dim-input--sm" type="number" min="1" max="60" step="0.5" value="8" aria-label="Custom duration in seconds" />
+                  <span class="dur-unit">sec</span>
+                </label>
+              </div>
+            </div>
+
+            <div id="export-loop-row" class="export-loop-row">
+              <div>
+                <div class="export-loop-title">True Seamless Loop</div>
+                <div class="export-loop-desc">Quantizes wave phases &amp; noise paths to exact 2π cycles so frame 0 matches the final frame</div>
+              </div>
+              <button id="export-loop-toggle" type="button" class="pill-btn" aria-pressed="true">Enabled</button>
+            </div>
+          </div>
+
+          <!-- Live Encoding Progress -->
+          <div id="export-progress-wrap" class="export-progress-wrap" hidden>
+            <div class="export-progress-head">
+              <span id="export-progress-phase" class="export-progress-phase">Preparing offscreen WebGL…</span>
+              <span id="export-progress-pct" class="slider-readout">0%</span>
+            </div>
+            <div class="export-progress-track">
+              <div id="export-progress-bar" class="export-progress-bar" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <p id="export-error-msg" class="inline-error" hidden></p>
+        </div>
+
+        <div class="modal-foot">
+          <button id="export-cancel-btn" type="button" class="btn btn--subtle">Cancel</button>
+          <button id="export-start-btn" type="button" class="btn btn--primary">Export MP4</button>
+        </div>
+      </div>
+    </div>
 
     <!-- Non-blocking Toast Notification -->
     <div id="studio-toast" class="toast" role="status" aria-live="polite" hidden>
