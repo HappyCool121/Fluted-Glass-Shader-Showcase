@@ -2,15 +2,15 @@
  * Two-Pass Optical Fluted Glass GLSL Shaders.
  *
  * PASS 1 (`BACKDROP_FRAGMENT_SHADER`):
- *   Renders a completely continuous, unbroken animated canvas of flowing high-contrast
- *   pastel color waves into an offscreen WebGLRenderTarget. Zero seams, zero flute cuts.
+ *   Renders 8 continuous, unbroken animated color patterns (Silk Waves, Aurora Mesh,
+ *   Liquid Marble, Prismatic Stripes, Radial Bloom, Solar Caustics, Spiral Vortex,
+ *   Chromatic Dunes) supporting 2–8 dynamic palette stops into an offscreen render target.
  *
  * PASS 2 (`FLUTED_GLASS_FRAGMENT_SHADER`):
- *   Overlays a stationary architectural pane of curved diagonal fluted glass splines
- *   (~27° slant, 12 flutes, concave left curvature) directly over Pass 1's texture.
- *   Visual separation into distinct layered ribbons comes authentically from optical
- *   Snell's-law RGB refraction, bevel distortion, chromatic dispersion, internal caustics,
- *   and Schlick Fresnel reflections.
+ *   Overlays a stationary architectural glass pane combining 6 Glass Patterns (C-Curve,
+ *   S-Curve, Straight, Chevron, Waffle Grid, Concentric) with 4 Glass Types (Reeded Convex,
+ *   Concave Fluted, Faceted Prism, Soft Pillow) using Snell's-law RGB refraction, chromatic
+ *   dispersion, frosted transmission, internal caustics, and Schlick Fresnel reflections.
  */
 
 export const FLUTED_VERTEX_SHADER = /* glsl */ `
@@ -868,7 +868,6 @@ export const FLUTED_GLASS_FRAGMENT_SHADER = /* glsl */ `
     vec3 L2 = normalize(vec3(0.62, -0.28, 0.73));
     vec3 H2 = normalize(L2 + V);
 
-    float NdotL = clamp(dot(N, L), 0.0, 1.0);
     float NdotH = clamp(dot(N, H), 0.0, 1.0);
     float NdotH2 = clamp(dot(N, H2), 0.0, 1.0);
     float NdotV = clamp(dot(N, V), 0.0, 1.0);
