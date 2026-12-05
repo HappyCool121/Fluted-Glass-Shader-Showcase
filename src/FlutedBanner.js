@@ -122,6 +122,7 @@ export class FlutedBanner {
       u_washStrength: { value: themeConfig.washStrength ?? 0.88 },
       u_topAccentStrength: { value: themeConfig.topAccentStrength ?? 0.24 },
       u_waveWhite: { value: DEFAULT_GLASS_SETTINGS.waveWhite },
+      u_pattern: { value: 0 },
     };
 
     this.backdropMaterial = new THREE.ShaderMaterial({
@@ -245,6 +246,67 @@ export class FlutedBanner {
    */
   setRefraction(strength, forceRender = true) {
     this.glassUniforms.u_refraction.value = strength;
+    if (forceRender) {
+      this.render(true);
+    }
+  }
+
+  /**
+   * Switch the animated Pass 1 color pattern index (0..4).
+   * @param {number} patternIndex
+   * @param {boolean} [forceRender=true]
+   */
+  setPattern(patternIndex, forceRender = true) {
+    this.backdropUniforms.u_pattern.value = Number(patternIndex) || 0;
+    if (forceRender) {
+      this.render(true);
+    }
+  }
+
+  /**
+   * Live-update all Pass 1 & Pass 2 color and wash uniforms without recreating WebGL state.
+   * @param {object} palette
+   * @param {boolean} [forceRender=true]
+   */
+  setPalette(palette, forceRender = true) {
+    if (!palette) return;
+    const setVec3 = (uniform, hex) => {
+      if (!hex || !uniform) return;
+      const [r, g, b] = hexToSrgbTuple(hex);
+      uniform.value.set(r, g, b);
+    };
+
+    setVec3(this.backdropUniforms.u_colorLeft, palette.colorLeft);
+    setVec3(this.backdropUniforms.u_colorMid, palette.colorMid);
+    setVec3(this.backdropUniforms.u_colorAccent, palette.colorAccent);
+    setVec3(this.backdropUniforms.u_colorHighlight, palette.colorHighlight);
+    setVec3(this.backdropUniforms.u_rightReturnColor, palette.rightReturnColor || palette.colorMid);
+    setVec3(this.backdropUniforms.u_creviceTint, palette.creviceTint);
+
+    setVec3(this.glassUniforms.u_colorAccent, palette.colorAccent);
+    setVec3(this.glassUniforms.u_colorHighlight, palette.colorHighlight);
+    setVec3(this.glassUniforms.u_creviceTint, palette.creviceTint);
+
+    if (typeof palette.washCenter === 'number') {
+      this.backdropUniforms.u_washCenter.value = palette.washCenter;
+      this.glassUniforms.u_washCenter.value = palette.washCenter;
+    }
+    if (typeof palette.washWidth === 'number') {
+      this.backdropUniforms.u_washWidth.value = palette.washWidth;
+      this.glassUniforms.u_washWidth.value = palette.washWidth;
+    }
+    if (typeof palette.washStrength === 'number') {
+      this.backdropUniforms.u_washStrength.value = palette.washStrength;
+      this.glassUniforms.u_washStrength.value = palette.washStrength;
+    }
+    if (typeof palette.topAccentStrength === 'number') {
+      this.backdropUniforms.u_topAccentStrength.value = palette.topAccentStrength;
+    }
+    if (typeof palette.phaseOffset === 'number') {
+      this.backdropUniforms.u_phaseOffset.value = palette.phaseOffset;
+      this.glassUniforms.u_phaseOffset.value = palette.phaseOffset;
+    }
+
     if (forceRender) {
       this.render(true);
     }

@@ -3,6 +3,32 @@
  * Decoupled from DOM/WebGL for fast deterministic unit testing.
  */
 
+export type PatternId =
+  | 'silk_waves'
+  | 'aurora_mesh'
+  | 'liquid_marble'
+  | 'prismatic_stripes'
+  | 'radial_bloom';
+
+export const PATTERN_IDS: readonly PatternId[] = [
+  'silk_waves',
+  'aurora_mesh',
+  'liquid_marble',
+  'prismatic_stripes',
+  'radial_bloom',
+];
+
+export const DEFAULT_PATTERN_ID: PatternId = 'silk_waves';
+
+export interface CustomPalette {
+  colorLeft: string;
+  colorMid: string;
+  colorAccent: string;
+  colorHighlight: string;
+  rightReturnColor: string;
+  creviceTint: string;
+}
+
 export interface GlassSettings {
   refraction: number;
   ribCurve: number;
@@ -22,6 +48,8 @@ export interface ShowcaseQuery {
   glassEnabled: boolean;
   previewCards: boolean;
   clean: boolean;
+  pattern: PatternId | null;
+  preset: string | null;
   glassOverrides: Partial<GlassSettings>;
 }
 
@@ -174,7 +202,150 @@ export function parseShowcaseQuery(search: string): ShowcaseQuery {
   const rawFrost = parseFiniteParam(params, 'frost');
   if (rawFrost !== null) glassOverrides.frost = rawFrost;
 
-  return { pinnedTime, speed, refraction, glassEnabled, previewCards, clean, glassOverrides };
+  const rawPattern = params.get('pattern');
+  const pattern = rawPattern ? normalizePatternId(rawPattern, null) : null;
+  const rawPreset = params.get('preset')?.trim() || null;
+
+  return {
+    pinnedTime,
+    speed,
+    refraction,
+    glassEnabled,
+    previewCards,
+    clean,
+    pattern,
+    preset: rawPreset,
+    glassOverrides,
+  };
+}
+
+export function normalizePatternId(
+  value: string | null | undefined,
+  fallback: PatternId | null = DEFAULT_PATTERN_ID,
+): PatternId | null {
+  const clean = String(value || '')
+    .trim()
+    .toLowerCase() as PatternId;
+  return (PATTERN_IDS as readonly string[]).includes(clean) ? clean : fallback;
+}
+
+function normalizeHex(hex: string, fallback = '#7B64FA'): string {
+  const clean = String(hex || '')
+    .trim()
+    .replace(/^#/, '');
+  if (/^[0-9a-fA-F]{6}$/.test(clean)) {
+    return `#${clean.toUpperCase()}`;
+  }
+  return fallback;
+}
+
+function hexToRgb(hex: string): [number, number, number] {
+  const norm = normalizeHex(hex).slice(1);
+  const intVal = parseInt(norm, 16);
+  return [(intVal >> 16) & 255, (intVal >> 8) & 255, intVal & 255];
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  const toByte = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  return `#${[toByte(r), toByte(g), toByte(b)]
+    .map((n) => n.toString(16).padStart(2, '0'))
+    .join('')
+    .toUpperCase()}`;
+}
+
+function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = 0;
+  if (max === rn) h = (gn - bn) / d + (gn < bn ? 6 : 0);
+  else if (max === gn) h = (bn - rn) / d + 2;
+  else h = (rn - gn) / d + 4;
+  return [(h / 6) * 360, s, l];
+}
+
+function hslToHex(hDeg: number, s: number, l: number): string {
+  const h = (((hDeg % 360) + 360) % 360) / 360;
+  const sc = Math.max(0, Math.min(1, s));
+  const lc = Math.max(0, Math.min(1, l));
+  if (sc === 0) {
+    const v = lc * 255;
+    return rgbToHex(v, v, v);
+  }
+  const q = lc < 0.5 ? lc * (1 + sc) : lc + sc - lc * sc;
+  const p = 2 * lc - q;
+  const hue2rgb = (t: number) => {
+    let tn = t;
+    if (tn < 0) tn += 1;
+    if (tn > 1) tn -= 1;
+    if (tn < 1 / 6) return p + (q - p) * 6 * tn;
+    if (tn < 1 / 2) return q;
+    if (tn < 2 / 3) return p + (q - p) * (2 / 3 - tn) * 6;
+    return p;
+  };
+  return rgbToHex(hue2rgb(h + 1 / 3) * 255, hue2rgb(h) * 255, hue2rgb(h - 1 / 3) * 255);
+}
+
+/**
+ * Derive balanced supporting shader colors (rightReturnColor and creviceTint)
+ * from 4 user-chosen palette colors so glass seams stay vibrantly tinted in any hue.
+ */
+export function deriveCustomPalette(
+  primary: string,
+  secondary: string,
+  accent: string,
+  highlight: string,
+): CustomPalette {
+  const colorLeft = normalizeHex(primary, '#7B64FA');
+  const colorMid = normalizeHex(secondary, '#7D74FF');
+  const colorAccent = normalizeHex(accent, '#A6EEFF');
+  const colorHighlight = normalizeHex(highlight, '#FAFEFF');
+
+  const [r1, g1, b1] = hexToRgb(colorLeft);
+  const [r2, g2, b2] = hexToRgb(colorMid);
+
+  const rightReturnColor = rgbToHex(r2 * 0.78 + r1 * 0.22, g2 * 0.78 + g1 * 0.22, b2 * 0.78 + b1 * 0.22);
+
+  const [mh, ms, ml] = rgbToHsl((r1 + r2) * 0.5, (g1 + g2) * 0.5, (b1 + b2) * 0.5);
+  const creviceTint = hslToHex(mh, Math.min(0.88, Math.max(0.32, ms * 1.06)), Math.max(0.36, Math.min(0.68, ml * 0.84)));
+
+  return {
+    colorLeft,
+    colorMid,
+    colorAccent,
+    colorHighlight,
+    rightReturnColor,
+    creviceTint,
+  };
+}
+
+/**
+ * Generate a fresh harmonious 4-color studio pastel palette matching the showcase aesthetic.
+ */
+export function generateHarmoniousPalette(seed?: number): CustomPalette {
+  const unit = seed !== undefined && Number.isFinite(seed)
+    ? Math.abs(Math.sin(seed * 12.9898) * 43758.5453) % 1
+    : Math.random();
+  const unit2 = seed !== undefined && Number.isFinite(seed)
+    ? Math.abs(Math.sin((seed + 1.37) * 78.233) * 19341.123) % 1
+    : Math.random();
+
+  const baseHue = unit * 360;
+  const spread = 42 + unit2 * 56;
+  const accentOffset = spread * 1.35 + 24;
+
+  const primary = hslToHex(baseHue, 0.84, 0.67);
+  const secondary = hslToHex(baseHue + spread, 0.86, 0.68);
+  const accent = hslToHex(baseHue + accentOffset, 0.82, 0.86);
+  const highlight = hslToHex(baseHue + spread * 0.5, 0.65, 0.985);
+
+  return deriveCustomPalette(primary, secondary, accent, highlight);
 }
 
 /**

@@ -196,6 +196,163 @@
       data-glass-overlay="true"
       data-preview-cards="false"
     >
+      <section id="studio-section" class="banner-section studio-section" aria-labelledby="title-studio">
+        <div class="banner-meta-row studio-header-row">
+          <div class="studio-title-group">
+            <h2 id="title-studio" class="banner-title">Color &amp; Pattern Studio</h2>
+            <span id="studio-status-badge" class="studio-badge">Preset: Cyber Violet</span>
+          </div>
+          <div class="studio-header-actions">
+            <button id="studio-randomize" type="button" class="control-btn control-btn--compact">Randomize</button>
+            <button id="studio-reset-preset" type="button" class="control-btn control-btn--compact">Reset Preset</button>
+            <button id="studio-copy-palette" type="button" class="control-btn control-btn--compact">Copy Palette</button>
+          </div>
+        </div>
+
+        <div class="studio-panel" role="region" aria-label="Color pattern and custom palette controls">
+          <div class="studio-row">
+            <span class="studio-row-label">Presets</span>
+            <div class="studio-pills" role="group" aria-label="Color presets">
+              <button type="button" class="preset-pill" data-studio-preset="cyber_violet" aria-pressed="true">
+                <span class="pill-dots" aria-hidden="true">
+                  <span style="background:#7B64FA"></span><span style="background:#7D74FF"></span><span style="background:#A6EEFF"></span>
+                </span>
+                Cyber Violet
+              </button>
+              <button type="button" class="preset-pill" data-studio-preset="rose_pearl" aria-pressed="false">
+                <span class="pill-dots" aria-hidden="true">
+                  <span style="background:#9A88FA"></span><span style="background:#F46FA4"></span><span style="background:#F6D2EC"></span>
+                </span>
+                Rose Pearl
+              </button>
+              <button type="button" class="preset-pill" data-studio-preset="solar_peach" aria-pressed="false">
+                <span class="pill-dots" aria-hidden="true">
+                  <span style="background:#FAD04E"></span><span style="background:#F0776A"></span><span style="background:#FCB474"></span>
+                </span>
+                Solar Peach
+              </button>
+              <button type="button" class="preset-pill" data-studio-preset="mint_sky" aria-pressed="false">
+                <span class="pill-dots" aria-hidden="true">
+                  <span style="background:#76E0B2"></span><span style="background:#5A95F6"></span><span style="background:#C4F7EA"></span>
+                </span>
+                Mint Sky
+              </button>
+              <button type="button" class="preset-pill" data-studio-preset="sunset_orchid" aria-pressed="false">
+                <span class="pill-dots" aria-hidden="true">
+                  <span style="background:#D664F0"></span><span style="background:#FF856E"></span><span style="background:#FCD0E8"></span>
+                </span>
+                Sunset Orchid
+              </button>
+              <button type="button" class="preset-pill" data-studio-preset="cobalt_glacier" aria-pressed="false">
+                <span class="pill-dots" aria-hidden="true">
+                  <span style="background:#4C74F8"></span><span style="background:#38B2F6"></span><span style="background:#B8ECFF"></span>
+                </span>
+                Cobalt Glacier
+              </button>
+              <button type="button" class="preset-pill" data-studio-preset="matcha_lime" aria-pressed="false">
+                <span class="pill-dots" aria-hidden="true">
+                  <span style="background:#AEE65E"></span><span style="background:#5CD69C"></span><span style="background:#EBF8B8"></span>
+                </span>
+                Matcha Lime
+              </button>
+              <button type="button" class="preset-pill" data-studio-preset="lagoon_iris" aria-pressed="false">
+                <span class="pill-dots" aria-hidden="true">
+                  <span style="background:#42D4DA"></span><span style="background:#7B7EF8"></span><span style="background:#BEF6F8"></span>
+                </span>
+                Lagoon Iris
+              </button>
+            </div>
+          </div>
+
+          <div class="studio-row studio-row--pattern">
+            <span class="studio-row-label">Pattern</span>
+            <div class="studio-pattern-bar">
+              <div class="studio-pills" role="group" aria-label="Animated color patterns">
+                <button type="button" class="pattern-pill" data-studio-pattern="silk_waves" aria-pressed="true">Silk Waves</button>
+                <button type="button" class="pattern-pill" data-studio-pattern="aurora_mesh" aria-pressed="false">Aurora Mesh</button>
+                <button type="button" class="pattern-pill" data-studio-pattern="liquid_marble" aria-pressed="false">Liquid Marble</button>
+                <button type="button" class="pattern-pill" data-studio-pattern="prismatic_stripes" aria-pressed="false">Prismatic Stripes</button>
+                <button type="button" class="pattern-pill" data-studio-pattern="radial_bloom" aria-pressed="false">Radial Bloom</button>
+              </div>
+              <label class="apply-all-toggle" for="studio-apply-all">
+                <input id="studio-apply-all" type="checkbox" />
+                <span>Apply pattern to all</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="studio-row">
+            <span class="studio-row-label">Colors</span>
+            <div class="studio-colors-grid">
+              <label class="color-picker-chip" for="studio-color-primary">
+                <input id="studio-color-primary" class="color-input" type="color" value="#7B64FA" aria-label="Primary color" />
+                <span class="color-chip-meta">
+                  <span class="color-chip-name">Primary</span>
+                  <span id="studio-hex-primary" class="color-chip-hex">#7B64FA</span>
+                </span>
+              </label>
+
+              <label class="color-picker-chip" for="studio-color-secondary">
+                <input id="studio-color-secondary" class="color-input" type="color" value="#7D74FF" aria-label="Secondary color" />
+                <span class="color-chip-meta">
+                  <span class="color-chip-name">Secondary</span>
+                  <span id="studio-hex-secondary" class="color-chip-hex">#7D74FF</span>
+                </span>
+              </label>
+
+              <label class="color-picker-chip" for="studio-color-accent">
+                <input id="studio-color-accent" class="color-input" type="color" value="#A6EEFF" aria-label="Accent color" />
+                <span class="color-chip-meta">
+                  <span class="color-chip-name">Accent</span>
+                  <span id="studio-hex-accent" class="color-chip-hex">#A6EEFF</span>
+                </span>
+              </label>
+
+              <label class="color-picker-chip" for="studio-color-highlight">
+                <input id="studio-color-highlight" class="color-input" type="color" value="#FAFEFF" aria-label="Highlight color" />
+                <span class="color-chip-meta">
+                  <span class="color-chip-name">Highlight</span>
+                  <span id="studio-hex-highlight" class="color-chip-hex">#FAFEFF</span>
+                </span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div
+          id="studio-banner-frame"
+          class="banner-frame banner-frame--cyber-violet"
+          data-testid="banner-studio"
+          data-theme="studio"
+        >
+          <div class="banner-canvas-host" data-canvas-host="studio"></div>
+          <div class="preview-overlay" aria-hidden="true">
+            <div class="ui-card ui-card--assistants">
+              <div class="ui-section-heading">Custom Shader Studio</div>
+              <div class="assistant-row">
+                <div>
+                  <div class="assistant-name">Active Pattern</div>
+                  <div id="studio-card-pattern" class="assistant-desc">Silk Waves</div>
+                </div>
+                <span id="studio-card-preset" class="status-pill">Cyber Violet</span>
+              </div>
+              <div class="assistant-row">
+                <div>
+                  <div class="assistant-name">Palette Swatches</div>
+                  <div class="assistant-desc">Live 4-stop GLSL uniforms</div>
+                </div>
+                <span class="status-pill status-pill--live">Live</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div class="gallery-divider" role="heading" aria-level="2">
+        <span class="gallery-divider-title">Built-in Presets</span>
+        <span class="gallery-divider-meta">8 curated studio palettes — click “Load in Studio” to customize</span>
+      </div>
+
       <section class="banner-section" data-theme-id="cyber_violet" aria-labelledby="title-cyber_violet">
         <div class="banner-meta-row">
           <h2 id="title-cyber_violet" class="banner-title">Cyber Violet</h2>
@@ -207,6 +364,7 @@
               <span class="swatch" style="background:#F8FDFF"></span>
             </span>
             <span class="meta-text">Electric Violet · Periwinkle · Ice Cyan · Cool White</span>
+            <button type="button" class="load-studio-btn" data-load-preset="cyber_violet">Load in Studio</button>
           </div>
         </div>
         <div
@@ -252,6 +410,7 @@
               <span class="swatch" style="background:#FFF8FA"></span>
             </span>
             <span class="meta-text">Periwinkle · Rose Pink · Blush Lilac · Warm Pearl</span>
+            <button type="button" class="load-studio-btn" data-load-preset="rose_pearl">Load in Studio</button>
           </div>
         </div>
         <div
@@ -309,6 +468,7 @@
               <span class="swatch" style="background:#FFFDF6"></span>
             </span>
             <span class="meta-text">Warm Gold · Apricot · Coral Pink · Cream White</span>
+            <button type="button" class="load-studio-btn" data-load-preset="solar_peach">Load in Studio</button>
           </div>
         </div>
         <div
@@ -352,6 +512,7 @@
               <span class="swatch" style="background:#F6FFFC"></span>
             </span>
             <span class="meta-text">Soft Mint · Cornflower Blue · Pale Aqua · Mint White</span>
+            <button type="button" class="load-studio-btn" data-load-preset="mint_sky">Load in Studio</button>
           </div>
         </div>
         <div
@@ -391,6 +552,7 @@
               <span class="swatch" style="background:#FFF9FB"></span>
             </span>
             <span class="meta-text">Orchid · Tangerine Coral · Lavender Pink · Silk Blush</span>
+            <button type="button" class="load-studio-btn" data-load-preset="sunset_orchid">Load in Studio</button>
           </div>
         </div>
         <div
@@ -430,6 +592,7 @@
               <span class="swatch" style="background:#F7FCFF"></span>
             </span>
             <span class="meta-text">Deep Cobalt · Cerulean · Frost Blue · Glacial White</span>
+            <button type="button" class="load-studio-btn" data-load-preset="cobalt_glacier">Load in Studio</button>
           </div>
         </div>
         <div
@@ -471,6 +634,7 @@
               <span class="swatch" style="background:#FCFFF5"></span>
             </span>
             <span class="meta-text">Chartreuse · Pistachio · Lemon Cream · Soft Ivory</span>
+            <button type="button" class="load-studio-btn" data-load-preset="matcha_lime">Load in Studio</button>
           </div>
         </div>
         <div
@@ -504,6 +668,7 @@
               <span class="swatch" style="background:#F7FEFF"></span>
             </span>
             <span class="meta-text">Turquoise · Soft Indigo · Seafoam · Mist White</span>
+            <button type="button" class="load-studio-btn" data-load-preset="lagoon_iris">Load in Studio</button>
           </div>
         </div>
         <div

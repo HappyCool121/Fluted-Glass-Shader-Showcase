@@ -2,21 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_GLASS_SETTINGS,
+  DEFAULT_PATTERN_ID,
   DEFAULT_REFRACTION,
   clampGlassSettings,
   clampRefraction,
   clampSpeed,
   degreesToRadians,
+  deriveCustomPalette,
   estimateFluteCount,
   fluteCountToFreq,
   formatAngleLabel,
   formatFluteCountLabel,
   formatRefractionLabel,
   formatSpeedLabel,
+  generateHarmoniousPalette,
+  normalizePatternId,
   parseShowcaseQuery,
   radiansToDegrees,
 } from './bannerMath';
-import { SHARED_GEOMETRY, THEMES, THEME_BY_ID, hexToSrgbTuple } from './themes.js';
+import { PATTERNS, PATTERN_BY_ID, SHARED_GEOMETRY, THEMES, THEME_BY_ID, hexToSrgbTuple } from './themes.js';
 
 test('theme registry defines all 8 required themes with valid hex stops and compact wash bounds', () => {
   const expectedIds = [
@@ -145,12 +149,14 @@ test('parseShowcaseQuery parses deterministic time, speed, glass overrides, card
     glassEnabled: true,
     previewCards: false,
     clean: false,
+    pattern: null,
+    preset: null,
     glassOverrides: {},
   });
 
   assert.deepEqual(
     parseShowcaseQuery(
-      '?t=4.0&speed=1.5&refraction=2.75&ribCurve=1.9&divisions=1.5&flutes=16&angle=15&curvature=0.3&highlights=1.4&waveWhite=0.5&frost=0.4&glass=0&cards=1&clean=1',
+      '?t=4.0&speed=1.5&refraction=2.75&ribCurve=1.9&divisions=1.5&flutes=16&angle=15&curvature=0.3&highlights=1.4&waveWhite=0.5&frost=0.4&pattern=liquid_marble&preset=sunset_orchid&glass=0&cards=1&clean=1',
     ),
     {
       pinnedTime: 4,
@@ -159,6 +165,8 @@ test('parseShowcaseQuery parses deterministic time, speed, glass overrides, card
       glassEnabled: false,
       previewCards: true,
       clean: true,
+      pattern: 'liquid_marble',
+      preset: 'sunset_orchid',
       glassOverrides: {
         refraction: 2.75,
         ribCurve: 1.9,
@@ -180,8 +188,52 @@ test('parseShowcaseQuery parses deterministic time, speed, glass overrides, card
     glassEnabled: true,
     previewCards: false,
     clean: false,
+    pattern: null,
+    preset: null,
     glassOverrides: {},
   });
 
   assert.equal(parseShowcaseQuery('?t=invalid').pinnedTime, null);
+});
+
+test('pattern registry defines 5 unique ordered patterns and normalizePatternId validates input', () => {
+  assert.deepEqual(
+    PATTERNS.map((p) => [p.id, p.index]),
+    [
+      ['silk_waves', 0],
+      ['aurora_mesh', 1],
+      ['liquid_marble', 2],
+      ['prismatic_stripes', 3],
+      ['radial_bloom', 4],
+    ],
+  );
+  for (const p of PATTERNS) {
+    assert.equal(PATTERN_BY_ID[p.id], p);
+  }
+  assert.equal(normalizePatternId('AURORA_MESH'), 'aurora_mesh');
+  assert.equal(normalizePatternId('unknown_pattern'), DEFAULT_PATTERN_ID);
+  assert.equal(normalizePatternId('unknown_pattern', null), null);
+});
+
+test('deriveCustomPalette and generateHarmoniousPalette output valid 6-stop studio hex palettes', () => {
+  const custom = deriveCustomPalette('#ff66aa', '#5588ff', '#cceeff', '#fffaff');
+  assert.equal(custom.colorLeft, '#FF66AA');
+  assert.equal(custom.colorMid, '#5588FF');
+  assert.equal(custom.colorAccent, '#CCEEFF');
+  assert.equal(custom.colorHighlight, '#FFFAFF');
+  assert.equal(hexToSrgbTuple(custom.rightReturnColor).length, 3);
+  assert.equal(hexToSrgbTuple(custom.creviceTint).length, 3);
+
+  const generated = generateHarmoniousPalette(42);
+  for (const key of [
+    'colorLeft',
+    'colorMid',
+    'colorAccent',
+    'colorHighlight',
+    'rightReturnColor',
+    'creviceTint',
+  ] as const) {
+    const tuple = hexToSrgbTuple(generated[key]);
+    assert.equal(tuple.length, 3);
+  }
 });

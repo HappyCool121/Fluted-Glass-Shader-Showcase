@@ -164,3 +164,38 @@ export const THEMES = [
 ];
 
 export const THEME_BY_ID = Object.fromEntries(THEMES.map((theme) => [theme.id, theme]));
+
+export const PATTERNS = [
+  {
+    id: 'silk_waves',
+    index: 0,
+    name: 'Silk Waves',
+    description: 'Domain-warped diagonal pastel silk waves and flowing studio ribbons',
+  },
+  {
+    id: 'aurora_mesh',
+    index: 1,
+    name: 'Aurora Mesh',
+    description: 'Drifting multi-node organic radial mesh lobes',
+  },
+  {
+    id: 'liquid_marble',
+    index: 2,
+    name: 'Liquid Marble',
+    description: 'Swirling multi-octave marbled fluid color folds and veins',
+  },
+  {
+    id: 'prismatic_stripes',
+    index: 3,
+    name: 'Prismatic Stripes',
+    description: 'Counter-angled undulating chromatic gradient bands',
+  },
+  {
+    id: 'radial_bloom',
+    index: 4,
+    name: 'Radial Bloom',
+    description: 'Dual orbiting sunlit halos and expanding concentric rings',
+  },
+];
+
+export const PATTERN_BY_ID = Object.fromEntries(PATTERNS.map((pattern) => [pattern.id, pattern]));
