@@ -4,21 +4,27 @@ import {
   DEFAULT_GLASS_SETTINGS,
   DEFAULT_PATTERN_ID,
   DEFAULT_REFRACTION,
+  PATTERN_CONTROL_SPECS,
+  PATTERN_IDS,
   clampGlassSettings,
+  clampPatternParams,
   clampRefraction,
   clampSpeed,
+  createInitialPatternParamsMap,
   degreesToRadians,
   deriveCustomPalette,
   estimateFluteCount,
   fluteCountToFreq,
   formatAngleLabel,
   formatFluteCountLabel,
+  formatPatternParamValue,
   formatRefractionLabel,
   formatSpeedLabel,
   generateHarmoniousPalette,
   normalizePatternId,
   parseShowcaseQuery,
   radiansToDegrees,
+  serializePatternParams,
 } from './bannerMath';
 import { PATTERNS, PATTERN_BY_ID, SHARED_GEOMETRY, THEMES, THEME_BY_ID, hexToSrgbTuple } from './themes.js';
 
@@ -236,4 +242,30 @@ test('deriveCustomPalette and generateHarmoniousPalette output valid 6-stop stud
     const tuple = hexToSrgbTuple(generated[key]);
     assert.equal(tuple.length, 3);
   }
+});
+
+test('PATTERN_CONTROL_SPECS and pattern param helpers enforce per-pattern bounds and formatting', () => {
+  for (const id of PATTERN_IDS) {
+    const specs = PATTERN_CONTROL_SPECS[id];
+    assert.equal(specs.length, 4);
+    for (const spec of specs) {
+      assert.ok(spec.min <= spec.defaultValue && spec.defaultValue <= spec.max, `${id}.${spec.key} default out of bounds`);
+    }
+  }
+
+  const map = createInitialPatternParamsMap();
+  map.liquid_marble[0] = 0.55;
+  assert.equal(map.silk_waves[0], 1.0);
+  assert.equal(map.liquid_marble[0], 0.55);
+
+  assert.deepEqual(clampPatternParams('prismatic_stripes', [9, -2, -120, 5]), [2.5, 0, -90, 2]);
+  assert.equal(formatPatternParamValue(PATTERN_CONTROL_SPECS.prismatic_stripes[2], -32), '-32.0°');
+  assert.equal(formatPatternParamValue(PATTERN_CONTROL_SPECS.liquid_marble[0], 0.55), '0.55×');
+
+  assert.deepEqual(serializePatternParams('liquid_marble', [0.55, 1.4, 0.8, 1.2]), {
+    marbleScale: 0.55,
+    swirlWarp: 1.4,
+    foldDensity: 0.8,
+    veinGlow: 1.2,
+  });
 });

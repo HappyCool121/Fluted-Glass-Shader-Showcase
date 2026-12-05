@@ -4,18 +4,24 @@ import { PATTERNS, PATTERN_BY_ID, THEMES, THEME_BY_ID } from './themes.js';
 import {
   DEFAULT_GLASS_SETTINGS,
   DEFAULT_PATTERN_ID,
+  PATTERN_CONTROL_SPECS,
   clampGlassSettings,
+  clampPatternParams,
   clampRefraction,
   clampSpeed,
+  createInitialPatternParamsMap,
   deriveCustomPalette,
   formatAngleLabel,
   formatFluteCountLabel,
   formatMultiplierLabel,
+  formatPatternParamValue,
   formatRefractionLabel,
   formatSpeedLabel,
   generateHarmoniousPalette,
+  getDefaultPatternParams,
   normalizePatternId,
   parseShowcaseQuery,
+  serializePatternParams,
 } from './bannerMath.ts';
 
 function initShowcase() {
@@ -43,12 +49,19 @@ function initShowcase() {
   const studioCardPattern = document.getElementById('studio-card-pattern');
   const studioCardPreset = document.getElementById('studio-card-preset');
   const studioRandomizeBtn = document.getElementById('studio-randomize');
+  const studioResetPatternBtn = document.getElementById('studio-reset-pattern');
   const studioResetPresetBtn = document.getElementById('studio-reset-preset');
   const studioCopyPaletteBtn = document.getElementById('studio-copy-palette');
   const studioApplyAllInput = document.getElementById('studio-apply-all');
   const presetPillBtns = Array.from(document.querySelectorAll('[data-studio-preset]'));
   const patternPillBtns = Array.from(document.querySelectorAll('[data-studio-pattern]'));
   const loadPresetBtns = Array.from(document.querySelectorAll('[data-load-preset]'));
+
+  const patternParamControls = [0, 1, 2, 3].map((idx) => ({
+    label: document.getElementById(`pattern-param-${idx}-label`),
+    output: document.getElementById(`pattern-param-${idx}-value`),
+    input: document.getElementById(`pattern-param-${idx}`),
+  }));
 
   const studioColorInputs = {
     colorLeft: {
@@ -132,6 +145,7 @@ function initShowcase() {
   let studioPalette = { ...THEME_BY_ID[studioPresetId] };
   let isCustomPalette = false;
   let studioPatternId = normalizePatternId(query.pattern, DEFAULT_PATTERN_ID) || DEFAULT_PATTERN_ID;
+  let patternParamsByPattern = createInitialPatternParamsMap();
   let applyPatternToAll = false;
 
   // Instantiate Studio + 8 Preset WebGL two-pass fluted glass banners
@@ -210,6 +224,27 @@ function initShowcase() {
       studioApplyAllInput.checked = applyPatternToAll;
     }
 
+    const activeSpecs = PATTERN_CONTROL_SPECS[studioPatternId] || PATTERN_CONTROL_SPECS[DEFAULT_PATTERN_ID];
+    const activeParams = patternParamsByPattern[studioPatternId];
+    for (let i = 0; i < 4; i += 1) {
+      const ctrl = patternParamControls[i];
+      const spec = activeSpecs[i];
+      const val = activeParams[i];
+      if (ctrl.label) {
+        ctrl.label.textContent = spec.label;
+      }
+      if (ctrl.input) {
+        ctrl.input.min = String(spec.min);
+        ctrl.input.max = String(spec.max);
+        ctrl.input.step = String(spec.step);
+        ctrl.input.value = String(val);
+        ctrl.input.setAttribute('aria-label', `${patternInfo.name} ${spec.label}`);
+      }
+      if (ctrl.output) {
+        ctrl.output.textContent = formatPatternParamValue(spec, val);
+      }
+    }
+
     for (const [key, ref] of Object.entries(studioColorInputs)) {
       const hex = String(studioPalette[key] || '#FFFFFF').toUpperCase();
       if (ref.input) {
@@ -227,17 +262,26 @@ function initShowcase() {
 
   function applyStudioState(force = true) {
     const patternInfo = PATTERN_BY_ID[studioPatternId] || PATTERNS[0];
+    const activeParams = patternParamsByPattern[studioPatternId];
     if (studioBanner) {
       studioBanner.setPalette(studioPalette, false);
       studioBanner.setPattern(patternInfo.index, false);
+      studioBanner.setPatternParams(activeParams, false);
       if (force) {
         studioBanner.render(true);
       }
     }
 
     const galleryPatternIdx = applyPatternToAll ? patternInfo.index : 0;
+    const galleryParams = applyPatternToAll
+      ? activeParams
+      : getDefaultPatternParams(DEFAULT_PATTERN_ID);
     for (const banner of galleryBanners) {
-      banner.setPattern(galleryPatternIdx, force);
+      banner.setPattern(galleryPatternIdx, false);
+      banner.setPatternParams(galleryParams, false);
+      if (force) {
+        banner.render(true);
+      }
     }
   }
 
@@ -501,6 +545,10 @@ function initShowcase() {
         studio: {
           preset: isCustomPalette ? null : studioPresetId,
           pattern: studioPatternId,
+          patternParams: serializePatternParams(
+            studioPatternId,
+            patternParamsByPattern[studioPatternId],
+          ),
           colors: {
             primary: studioPalette.colorLeft,
             secondary: studioPalette.colorMid,
@@ -554,6 +602,22 @@ function initShowcase() {
     applyStudioState(true);
   });
 
+  for (let i = 0; i < patternParamControls.length; i += 1) {
+    patternParamControls[i].input?.addEventListener('input', (event) => {
+      const next = [...patternParamsByPattern[studioPatternId]];
+      next[i] = parseFloat(event.target.value);
+      patternParamsByPattern[studioPatternId] = clampPatternParams(studioPatternId, next);
+      syncStudioUI();
+      applyStudioState(true);
+    });
+  }
+
+  studioResetPatternBtn?.addEventListener('click', () => {
+    patternParamsByPattern[studioPatternId] = getDefaultPatternParams(studioPatternId);
+    syncStudioUI();
+    applyStudioState(true);
+  });
+
   for (const [key, ref] of Object.entries(studioColorInputs)) {
     ref.input?.addEventListener('input', (event) => {
       updateStudioCustomColors({ [key]: event.target.value });
@@ -580,6 +644,10 @@ function initShowcase() {
       {
         preset: isCustomPalette ? 'custom' : studioPresetId,
         pattern: studioPatternId,
+        patternParams: serializePatternParams(
+          studioPatternId,
+          patternParamsByPattern[studioPatternId],
+        ),
         primary: studioPalette.colorLeft,
         secondary: studioPalette.colorMid,
         accent: studioPalette.colorAccent,
@@ -661,6 +729,14 @@ function initShowcase() {
     setStudioColors(colors) {
       updateStudioCustomColors(colors || {});
     },
+    setStudioPatternParams(params) {
+      patternParamsByPattern[studioPatternId] = clampPatternParams(studioPatternId, params);
+      syncStudioUI();
+      applyStudioState(true);
+    },
+    getPatternParams() {
+      return serializePatternParams(studioPatternId, patternParamsByPattern[studioPatternId]);
+    },
     getState() {
       return {
         isPlaying,
@@ -673,6 +749,10 @@ function initShowcase() {
         showPreviewCards,
         studioPresetId,
         studioPatternId,
+        patternParams: serializePatternParams(
+          studioPatternId,
+          patternParamsByPattern[studioPatternId],
+        ),
         isCustomPalette,
         applyPatternToAll,
         bannerCount: banners.length,

@@ -20,6 +20,56 @@ export const PATTERN_IDS: readonly PatternId[] = [
 
 export const DEFAULT_PATTERN_ID: PatternId = 'silk_waves';
 
+export type PatternParamUnit = 'multiplier' | 'degrees';
+
+export interface PatternControlDef {
+  key: string;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  defaultValue: number;
+  unit: PatternParamUnit;
+}
+
+export type PatternParamTuple = [number, number, number, number];
+
+export const PATTERN_CONTROL_SPECS: Record<
+  PatternId,
+  readonly [PatternControlDef, PatternControlDef, PatternControlDef, PatternControlDef]
+> = {
+  silk_waves: [
+    { key: 'waveScale', label: 'Wave Scale', min: 0.35, max: 2.2, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
+    { key: 'flowWarp', label: 'Flow Warp', min: 0.0, max: 2.2, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
+    { key: 'waveContrast', label: 'Wave Contrast', min: 0.2, max: 2.0, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
+    { key: 'ribbonSweep', label: 'Ribbon Sweep', min: 0.0, max: 2.2, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
+  ],
+  aurora_mesh: [
+    { key: 'blobSpread', label: 'Blob Spread', min: 0.4, max: 2.2, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
+    { key: 'meshWarp', label: 'Mesh Warp', min: 0.0, max: 2.5, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
+    { key: 'orbitReach', label: 'Orbit Reach', min: 0.2, max: 2.0, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
+    { key: 'auroraMist', label: 'Aurora Mist', min: 0.0, max: 2.0, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
+  ],
+  liquid_marble: [
+    { key: 'marbleScale', label: 'Marble Scale', min: 0.35, max: 2.5, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
+    { key: 'swirlWarp', label: 'Swirl Warp', min: 0.0, max: 2.2, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
+    { key: 'foldDensity', label: 'Fold Density', min: 0.3, max: 2.2, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
+    { key: 'veinGlow', label: 'Vein Glow', min: 0.0, max: 2.0, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
+  ],
+  prismatic_stripes: [
+    { key: 'stripeScale', label: 'Stripe Scale', min: 0.35, max: 2.5, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
+    { key: 'waveWiggle', label: 'Wave Wiggle', min: 0.0, max: 2.5, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
+    { key: 'stripeAngle', label: 'Stripe Angle', min: -90, max: 90, step: 1, defaultValue: -32, unit: 'degrees' },
+    { key: 'bandContrast', label: 'Band Contrast', min: 0.2, max: 2.0, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
+  ],
+  radial_bloom: [
+    { key: 'ringScale', label: 'Ring Scale', min: 0.3, max: 2.2, step: 0.05, defaultValue: 0.85, unit: 'multiplier' },
+    { key: 'bloomWarp', label: 'Bloom Warp', min: 0.0, max: 2.5, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
+    { key: 'haloSpread', label: 'Halo Spread', min: 0.0, max: 1.8, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
+    { key: 'coreGlow', label: 'Core Glow', min: 0.0, max: 2.0, step: 0.05, defaultValue: 1.0, unit: 'multiplier' },
+  ],
+};
+
 export interface CustomPalette {
   colorLeft: string;
   colorMid: string;
@@ -227,6 +277,59 @@ export function normalizePatternId(
     .trim()
     .toLowerCase() as PatternId;
   return (PATTERN_IDS as readonly string[]).includes(clean) ? clean : fallback;
+}
+
+export function getDefaultPatternParams(patternId: PatternId): PatternParamTuple {
+  const specs = PATTERN_CONTROL_SPECS[patternId] || PATTERN_CONTROL_SPECS[DEFAULT_PATTERN_ID];
+  return [
+    specs[0].defaultValue,
+    specs[1].defaultValue,
+    specs[2].defaultValue,
+    specs[3].defaultValue,
+  ];
+}
+
+export function createInitialPatternParamsMap(): Record<PatternId, PatternParamTuple> {
+  return {
+    silk_waves: getDefaultPatternParams('silk_waves'),
+    aurora_mesh: getDefaultPatternParams('aurora_mesh'),
+    liquid_marble: getDefaultPatternParams('liquid_marble'),
+    prismatic_stripes: getDefaultPatternParams('prismatic_stripes'),
+    radial_bloom: getDefaultPatternParams('radial_bloom'),
+  };
+}
+
+export function clampPatternParams(
+  patternId: PatternId,
+  values: Partial<readonly number[]> | PatternParamTuple = [],
+): PatternParamTuple {
+  const specs = PATTERN_CONTROL_SPECS[patternId] || PATTERN_CONTROL_SPECS[DEFAULT_PATTERN_ID];
+  return [0, 1, 2, 3].map((i) => {
+    const spec = specs[i];
+    const decimals = spec.unit === 'degrees' ? 1 : 2;
+    const raw = values[i] ?? spec.defaultValue;
+    return clampRange(Number(raw), spec.min, spec.max, spec.defaultValue, decimals);
+  }) as PatternParamTuple;
+}
+
+export function formatPatternParamValue(spec: PatternControlDef, value: number): string {
+  const decimals = spec.unit === 'degrees' ? 1 : 2;
+  const clamped = clampRange(value, spec.min, spec.max, spec.defaultValue, decimals);
+  return spec.unit === 'degrees' ? `${clamped.toFixed(1)}°` : `${clamped.toFixed(2)}×`;
+}
+
+export function serializePatternParams(
+  patternId: PatternId,
+  values: PatternParamTuple,
+): Record<string, number> {
+  const specs = PATTERN_CONTROL_SPECS[patternId] || PATTERN_CONTROL_SPECS[DEFAULT_PATTERN_ID];
+  const clamped = clampPatternParams(patternId, values);
+  return {
+    [specs[0].key]: clamped[0],
+    [specs[1].key]: clamped[1],
+    [specs[2].key]: clamped[2],
+    [specs[3].key]: clamped[3],
+  };
 }
 
 function normalizeHex(hex: string, fallback = '#7B64FA'): string {

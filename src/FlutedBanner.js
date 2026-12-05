@@ -123,6 +123,7 @@ export class FlutedBanner {
       u_topAccentStrength: { value: themeConfig.topAccentStrength ?? 0.24 },
       u_waveWhite: { value: DEFAULT_GLASS_SETTINGS.waveWhite },
       u_pattern: { value: 0 },
+      u_patternParams: { value: new THREE.Vector4(1, 1, 1, 1) },
     };
 
     this.backdropMaterial = new THREE.ShaderMaterial({
@@ -258,6 +259,24 @@ export class FlutedBanner {
    */
   setPattern(patternIndex, forceRender = true) {
     this.backdropUniforms.u_pattern.value = Number(patternIndex) || 0;
+    if (forceRender) {
+      this.render(true);
+    }
+  }
+
+  /**
+   * Update the 4 pattern-specific procedural parameters (x, y, z, w).
+   * @param {[number, number, number, number]} paramsTuple
+   * @param {boolean} [forceRender=true]
+   */
+  setPatternParams(paramsTuple, forceRender = true) {
+    if (!Array.isArray(paramsTuple) || paramsTuple.length < 4) return;
+    this.backdropUniforms.u_patternParams.value.set(
+      Number(paramsTuple[0]),
+      Number(paramsTuple[1]),
+      Number(paramsTuple[2]),
+      Number(paramsTuple[3]),
+    );
     if (forceRender) {
       this.render(true);
     }

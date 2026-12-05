@@ -103,19 +103,25 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
   uniform float u_topAccentStrength;
   uniform float u_waveWhite;
   uniform float u_pattern;
+  uniform vec4 u_patternParams;
 
   ${SIMPLEX_NOISE_GLSL}
 
-  vec3 patternSilkWaves(vec2 p, vec2 uv, float t, float whiteAmt, vec3 deepLeft, vec3 deepMid) {
+  vec3 patternSilkWaves(vec2 p, vec2 uv, float t, float whiteAmt, vec3 deepLeft, vec3 deepMid, vec4 params) {
+    float waveScale = max(0.25, params.x);
+    float flowWarp = max(0.0, params.y);
+    float waveContrast = max(0.1, params.z);
+    float ribbonSweep = max(0.0, params.w);
+
     // Domain-warped organic fluid flow (100% continuous, zero breaks or seams)
-    vec2 flowA = vec2(p.x * 0.58 - t * 0.16, p.y * 0.92 + t * 0.07);
+    vec2 flowA = vec2(p.x * 0.58 * waveScale - t * 0.16, p.y * 0.92 * waveScale + t * 0.07);
     float n1 = snoise(flowA + vec2(u_phaseOffset * 6.0, 0.0));
-    float n2 = snoise(flowA * 1.65 + vec2(n1 * 0.72 + 3.4, -n1 * 0.58 - t * 0.11));
+    float n2 = snoise(flowA * 1.65 + vec2(n1 * 0.72 * flowWarp + 3.4, -n1 * 0.58 * flowWarp - t * 0.11));
 
     // Gently warped spatial coordinate preserving each theme's signature hue geography
     float xn = uv.x;
     float yn = uv.y;
-    float xDiag = xn - (yn - 0.5) * 0.24 + n1 * 0.085 + 0.03 * sin(t * 0.28 + yn * 2.5);
+    float xDiag = xn - (yn - 0.5) * 0.24 + n1 * 0.085 * flowWarp + 0.03 * sin(t * 0.28 + yn * 2.5);
 
     // Base continuous spatial palette field
     vec3 col = u_colorLeft;
@@ -126,17 +132,17 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
 
     // Upper-left-center saturated band
     float midBandX = exp(-pow((xDiag - 0.30) / 0.24, 2.0));
-    float midBandY = smoothstep(-0.15, 0.76, yn + n2 * 0.18);
+    float midBandY = smoothstep(-0.15, 0.76, yn + n2 * 0.18 * flowWarp);
     float midBand = clamp(midBandX * (0.48 + 0.62 * midBandY), 0.0, 1.0);
     col = mix(col, u_colorMid, midBand * 0.92);
 
     // Luminous upper-edge accent breath
-    float topGlow = smoothstep(0.30, 1.02, yn + n2 * 0.12) * smoothstep(0.72, 0.0, abs(xn - 0.36));
+    float topGlow = smoothstep(0.30, 1.02, yn + n2 * 0.12 * flowWarp) * smoothstep(0.72, 0.0, abs(xn - 0.36));
     col = mix(col, u_colorAccent, topGlow * u_topAccentStrength);
 
     // Far-right vibrant accent wave returning diagonally
     float rightBandX = exp(-pow((xDiag - 0.86) / 0.22, 2.0));
-    float rightBandY = smoothstep(-0.12, 0.78, yn + n1 * 0.16);
+    float rightBandY = smoothstep(-0.12, 0.78, yn + n1 * 0.16 * flowWarp);
     float rightBand = clamp(rightBandX * (0.46 + 0.66 * rightBandY), 0.0, 1.0);
     col = mix(col, u_rightReturnColor, rightBand * 0.92);
 
@@ -149,19 +155,19 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     float w1Start = mix(0.68, 0.14, whiteNorm);
     float w2Start = mix(0.76, 0.24, whiteNorm);
 
-    float w1Phase = p.x * 2.85 + p.y * 1.95 + n1 * 1.55 - t * 0.68;
+    float w1Phase = (p.x * 2.85 + p.y * 1.95) * waveScale + n1 * 1.55 * flowWarp - t * 0.68;
     float w1Crest = smoothstep(w1Start, 0.96, sin(w1Phase));
     float w1Trough = smoothstep(-0.05, 0.92, -sin(w1Phase));
 
     // Secondary cross-flowing wave for lush organic interference & bending cues
-    float w2Phase = p.x * 1.75 - p.y * 3.45 + n2 * 1.35 - t * 0.46;
+    float w2Phase = (p.x * 1.75 - p.y * 3.45) * waveScale + n2 * 1.35 * flowWarp - t * 0.46;
     float w2Crest = smoothstep(w2Start, 0.98, sin(w2Phase));
     float w2Trough = smoothstep(0.10, 0.94, -sin(w2Phase));
 
     // Deepen troughs with saturated theme hues (high contrast without muddiness)
     vec3 troughHue = mix(deepLeft, deepMid, smoothstep(0.18, 0.68, xDiag));
-    col = mix(col, troughHue, w1Trough * 0.46);
-    col = mix(col, mix(u_creviceTint, col * 0.78, 0.45), w2Trough * 0.30);
+    col = mix(col, troughHue, clamp(w1Trough * 0.46 * waveContrast, 0.0, 0.85));
+    col = mix(col, mix(u_creviceTint, col * 0.78, 0.45), clamp(w2Trough * 0.30 * waveContrast, 0.0, 0.72));
 
     // Lift crests with controllable airy highlights while keeping rich pastel waves dominant
     vec3 crestHue = mix(u_colorHighlight, u_colorAccent, mix(0.56, 0.28, whiteNorm));
@@ -169,12 +175,12 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     col = mix(col, mix(u_colorHighlight, u_colorAccent, 0.26), w2Crest * min(0.46, 0.36 * whiteAmt));
 
     // Controllable luminous studio ribbon sweeping diagonally across the canvas
-    float ribbonY = p.y * 2.25 + 0.42 * sin(p.x * 1.55 - t * 0.52) + n1 * 0.48;
+    float ribbonY = p.y * 2.25 + (0.42 * sin(p.x * 1.55 * waveScale - t * 0.52) + n1 * 0.48 * flowWarp) * min(ribbonSweep, 1.8);
     float silkWidth = mix(0.08, 0.22, whiteNorm);
     float silkHighlight = exp(-pow((ribbonY - 0.15) / silkWidth, 2.0));
     float silkCounter = exp(-pow((ribbonY + 0.55) / 0.26, 2.0));
-    col = mix(col, mix(u_colorHighlight, u_colorAccent, 0.30), silkHighlight * min(0.48, 0.36 * whiteAmt));
-    col = mix(col, deepMid, silkCounter * 0.32);
+    col = mix(col, mix(u_colorHighlight, u_colorAccent, 0.30), clamp(silkHighlight * min(0.48, 0.36 * whiteAmt) * ribbonSweep, 0.0, 0.75));
+    col = mix(col, deepMid, clamp(silkCounter * 0.32 * waveContrast * min(ribbonSweep, 1.5), 0.0, 0.70));
 
     // Controllable right-center airy lift built gently into the backdrop
     float washScale = mix(0.70, 1.15, whiteNorm);
@@ -184,26 +190,32 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     return col;
   }
 
-  vec3 patternAuroraMesh(vec2 p, vec2 uv, float t, float whiteAmt, vec3 deepLeft, vec3 deepMid) {
+  vec3 patternAuroraMesh(vec2 p, vec2 uv, float t, float whiteAmt, vec3 deepLeft, vec3 deepMid, vec4 params) {
+    float blobSpread = max(0.35, params.x);
+    float meshWarp = max(0.0, params.y);
+    float orbitReach = max(0.0, params.z);
+    float auroraMist = max(0.0, params.w);
+
     float ph = u_phaseOffset * 6.2831;
     vec2 warp = vec2(
       snoise(p * 0.68 + vec2(t * 0.13 + ph, 1.7)),
       snoise(p * 0.68 + vec2(-t * 0.11 + 4.3, ph - 2.1))
-    ) * 0.24;
+    ) * (0.24 * meshWarp);
     vec2 q = p + warp;
 
     // Five smooth Lissajous-orbiting color lobes spanning the wide canvas
-    vec2 c1 = vec2(-1.12 + 0.38 * sin(t * 0.34 + ph), 0.20 * cos(t * 0.42 + ph));
-    vec2 c2 = vec2(-0.22 + 0.46 * cos(t * 0.29 + ph * 1.3), 0.24 * sin(t * 0.38 + 1.2));
-    vec2 c3 = vec2(0.54 + 0.44 * sin(t * 0.31 + 2.4), -0.18 * cos(t * 0.44 + ph));
-    vec2 c4 = vec2(1.24 + 0.32 * cos(t * 0.36 + 0.8), 0.22 * sin(t * 0.32 + 2.1));
-    vec2 c5 = vec2(-0.48 + 0.56 * sin(t * 0.24 + 3.1), -0.28 + 0.16 * cos(t * 0.33));
+    vec2 c1 = vec2(-1.12 + 0.38 * orbitReach * sin(t * 0.34 + ph), 0.20 * orbitReach * cos(t * 0.42 + ph));
+    vec2 c2 = vec2(-0.22 + 0.46 * orbitReach * cos(t * 0.29 + ph * 1.3), 0.24 * orbitReach * sin(t * 0.38 + 1.2));
+    vec2 c3 = vec2(0.54 + 0.44 * orbitReach * sin(t * 0.31 + 2.4), -0.18 * orbitReach * cos(t * 0.44 + ph));
+    vec2 c4 = vec2(1.24 + 0.32 * orbitReach * cos(t * 0.36 + 0.8), 0.22 * orbitReach * sin(t * 0.32 + 2.1));
+    vec2 c5 = vec2(-0.48 + 0.56 * orbitReach * sin(t * 0.24 + 3.1), -0.28 + 0.16 * orbitReach * cos(t * 0.33));
 
-    float w1 = exp(-dot(q - c1, q - c1) * 1.15);
-    float w2 = exp(-dot(q - c2, q - c2) * 1.25);
-    float w3 = exp(-dot(q - c3, q - c3) * 1.35);
-    float w4 = exp(-dot(q - c4, q - c4) * 1.20);
-    float w5 = exp(-dot(q - c5, q - c5) * 1.60);
+    float invSpread2 = 1.0 / (blobSpread * blobSpread);
+    float w1 = exp(-dot(q - c1, q - c1) * 1.15 * invSpread2);
+    float w2 = exp(-dot(q - c2, q - c2) * 1.25 * invSpread2);
+    float w3 = exp(-dot(q - c3, q - c3) * 1.35 * invSpread2);
+    float w4 = exp(-dot(q - c4, q - c4) * 1.20 * invSpread2);
+    float w5 = exp(-dot(q - c5, q - c5) * 1.60 * invSpread2);
 
     vec3 col = (
       u_colorLeft * w1 +
@@ -213,107 +225,127 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
       mix(deepLeft, deepMid, 0.55) * w5
     ) / max(0.001, w1 + w2 + w3 + w4 + w5);
 
-    // Drifting luminous aurora curtain scaled by Wave White
-    vec2 cGlow = vec2(0.18 + 0.72 * sin(t * 0.26 + 0.6), 0.12 + 0.22 * cos(t * 0.35));
-    float mist = exp(-dot((q - cGlow) * vec2(0.85, 1.35), (q - cGlow) * vec2(0.85, 1.35)) * 1.85);
-    col = mix(col, mix(u_colorHighlight, u_colorAccent, 0.24), mist * min(0.75, 0.52 * whiteAmt));
+    // Drifting luminous aurora curtain scaled by Wave White and Aurora Mist
+    vec2 cGlow = vec2(0.18 + 0.72 * orbitReach * sin(t * 0.26 + 0.6), 0.12 + 0.22 * orbitReach * cos(t * 0.35));
+    vec2 dGlow = (q - cGlow) * vec2(0.85, 1.35);
+    float mist = exp(-dot(dGlow, dGlow) * 1.85 * invSpread2);
+    col = mix(col, mix(u_colorHighlight, u_colorAccent, 0.24), clamp(mist * min(0.75, 0.52 * whiteAmt) * auroraMist, 0.0, 0.85));
     return col;
   }
 
-  vec3 patternLiquidMarble(vec2 p, vec2 uv, float t, float whiteAmt, vec3 deepLeft, vec3 deepMid) {
+  vec3 patternLiquidMarble(vec2 p, vec2 uv, float t, float whiteAmt, vec3 deepLeft, vec3 deepMid, vec4 params) {
+    float marbleScale = max(0.25, params.x);
+    float swirlWarp = max(0.0, params.y);
+    float foldDensity = max(0.2, params.z);
+    float veinGlow = max(0.0, params.w);
+
     float ph = u_phaseOffset * 5.0;
     float whiteNorm = clamp(whiteAmt / 1.25, 0.0, 1.0);
 
+    // Spacious poured-marble coordinate (~2.5x broader than before at 1.00x)
+    vec2 pm = p * (0.44 * marbleScale);
+
     // Two-stage domain-warped fluid marbling
     vec2 q = vec2(
-      snoise(vec2(p.x * 0.85 - t * 0.14 + ph, p.y * 1.20 + t * 0.08)),
-      snoise(vec2(p.x * 0.85 + 5.2 + t * 0.10, p.y * 1.20 - 1.3 - t * 0.12))
+      snoise(vec2(pm.x - t * 0.10 + ph, pm.y * 1.15 + t * 0.06)),
+      snoise(vec2(pm.x + 5.2 + t * 0.08, pm.y * 1.15 - 1.3 - t * 0.09))
     );
     vec2 r = vec2(
-      snoise(p * 1.45 + q * 1.35 + vec2(1.7 - t * 0.16, 9.2 + t * 0.09)),
-      snoise(p * 1.45 + q * 1.35 + vec2(8.3 + t * 0.11, 2.8 - t * 0.14))
+      snoise(pm * 1.22 + q * (0.90 * swirlWarp) + vec2(1.7 - t * 0.11, 9.2 + t * 0.07)),
+      snoise(pm * 1.22 + q * (0.90 * swirlWarp) + vec2(8.3 + t * 0.08, 2.8 - t * 0.10))
     );
-    float f = snoise(p * 1.15 + r * 1.55 + vec2(-t * 0.09, t * 0.06));
+    float f = snoise(pm * 0.95 + r * (0.98 * swirlWarp) + vec2(-t * 0.07, t * 0.05));
 
-    float fold = 0.5 + 0.5 * sin((p.x * 1.35 + p.y * 0.85) + f * 3.8 + r.y * 1.65 - t * 0.45);
+    float fold = 0.5 + 0.5 * sin((pm.x * 1.45 + pm.y * 0.95) + f * (2.15 * foldDensity) + r.y * (0.95 * swirlWarp) - t * 0.36);
     float eddy = clamp(0.5 + 0.5 * r.x, 0.0, 1.0);
 
-    vec3 col = mix(u_colorLeft, u_colorMid, smoothstep(0.12, 0.88, fold));
-    col = mix(col, u_colorAccent, smoothstep(0.35, 0.92, eddy) * 0.62);
-    col = mix(col, u_rightReturnColor, smoothstep(0.45, 0.96, uv.x + f * 0.22) * 0.58);
-    col = mix(col, mix(deepLeft, deepMid, eddy), smoothstep(0.28, 0.02, fold) * 0.48);
+    vec3 col = mix(u_colorLeft, u_colorMid, smoothstep(0.10, 0.90, fold));
+    col = mix(col, u_colorAccent, smoothstep(0.32, 0.92, eddy) * 0.64);
+    col = mix(col, u_rightReturnColor, smoothstep(0.42, 0.96, uv.x + f * 0.24) * 0.58);
+    col = mix(col, mix(deepLeft, deepMid, eddy), smoothstep(0.30, 0.02, fold) * 0.44);
 
-    // Crisp folded marble highlight veins scaled by Wave White
-    float veinField = abs(sin(f * 5.0 + r.x * 2.1 + p.x * 0.9 - t * 0.36));
-    float veinMask = smoothstep(mix(0.86, 0.48, whiteNorm), 0.99, veinField);
-    col = mix(col, mix(u_colorHighlight, u_colorAccent, 0.26), veinMask * min(0.72, 0.54 * whiteAmt));
+    // Sweeping marbled highlight veins scaled by Wave White and Vein Glow
+    float veinField = abs(sin(f * (2.55 * foldDensity) + r.x * (1.15 * swirlWarp) + pm.x * 0.85 - t * 0.30));
+    float veinMask = smoothstep(mix(0.92, 0.52, whiteNorm), 0.995, veinField);
+    col = mix(col, mix(u_colorHighlight, u_colorAccent, 0.26), clamp(veinMask * min(0.74, 0.46 * whiteAmt) * veinGlow, 0.0, 0.85));
     return col;
   }
 
-  vec3 patternPrismaticStripes(vec2 p, vec2 uv, float t, float whiteAmt, vec3 deepLeft, vec3 deepMid) {
+  vec3 patternPrismaticStripes(vec2 p, vec2 uv, float t, float whiteAmt, vec3 deepLeft, vec3 deepMid, vec4 params) {
+    float stripeScale = max(0.25, params.x);
+    float waveWiggle = max(0.0, params.y);
+    float angleRad = params.z * 0.0174532925;
+    float bandContrast = max(0.15, params.w);
+
     float ph = u_phaseOffset * 4.0;
     float whiteNorm = clamp(whiteAmt / 1.25, 0.0, 1.0);
 
-    // Counter-angled chromatic bands slicing across the flutes for bold lenticular refraction
-    float cA = cos(-0.56);
-    float sA = sin(-0.56);
+    // Rotatable chromatic bands slicing across the flutes for bold lenticular refraction
+    float cA = cos(angleRad);
+    float sA = sin(angleRad);
     float uS = p.x * cA + p.y * sA;
     float vS = -p.x * sA + p.y * cA;
 
-    float undulate = 0.22 * sin(vS * 2.4 - t * 0.48 + ph)
-      + 0.11 * snoise(vec2(uS * 0.95, vS * 1.15 - t * 0.20));
-    float bandCoord = (uS + undulate) * 1.48 - t * 0.28 + ph * 0.35;
+    float undulate = (0.22 * sin(vS * 2.4 - t * 0.48 + ph)
+      + 0.11 * snoise(vec2(uS * 0.95, vS * 1.15 - t * 0.20))) * waveWiggle;
+    float bandCoord = (uS + undulate) * (1.48 * stripeScale) - t * 0.28 + ph * 0.35;
     float cyc = fract(bandCoord);
 
-    // Smooth 4-stop cyclic palette loop
+    // Adjustable transition crispness between the 4 palette stops
+    float edgePad = mix(0.0, 0.08, clamp((bandContrast - 0.2) / 1.8, 0.0, 1.0));
     vec3 col;
     if (cyc < 0.25) {
-      col = mix(u_colorLeft, u_colorMid, smoothstep(0.0, 0.25, cyc));
+      col = mix(u_colorLeft, u_colorMid, smoothstep(edgePad, 0.25 - edgePad, cyc));
     } else if (cyc < 0.50) {
-      col = mix(u_colorMid, u_colorAccent, smoothstep(0.25, 0.50, cyc));
+      col = mix(u_colorMid, u_colorAccent, smoothstep(0.25 + edgePad, 0.50 - edgePad, cyc));
     } else if (cyc < 0.75) {
-      col = mix(u_colorAccent, u_rightReturnColor, smoothstep(0.50, 0.75, cyc));
+      col = mix(u_colorAccent, u_rightReturnColor, smoothstep(0.50 + edgePad, 0.75 - edgePad, cyc));
     } else {
-      col = mix(u_rightReturnColor, u_colorLeft, smoothstep(0.75, 1.0, cyc));
+      col = mix(u_rightReturnColor, u_colorLeft, smoothstep(0.75 + edgePad, 1.0 - edgePad, cyc));
     }
 
     // Subtle rich trough shading + sleek luminous stripe highlights
     float ridge = sin(bandCoord * 6.2831 * 2.0);
-    col = mix(col, mix(deepLeft, deepMid, uv.x), smoothstep(0.15, 0.95, -ridge) * 0.32);
+    col = mix(col, mix(deepLeft, deepMid, uv.x), clamp(smoothstep(0.15, 0.95, -ridge) * 0.30 * bandContrast, 0.0, 0.68));
 
     float stripeGlow = smoothstep(mix(0.78, 0.30, whiteNorm), 0.98, ridge);
-    col = mix(col, mix(u_colorHighlight, u_colorAccent, 0.30), stripeGlow * min(0.68, 0.50 * whiteAmt));
+    col = mix(col, mix(u_colorHighlight, u_colorAccent, 0.30), clamp(stripeGlow * min(0.68, 0.50 * whiteAmt) * (0.55 + 0.45 * bandContrast), 0.0, 0.80));
     return col;
   }
 
-  vec3 patternRadialBloom(vec2 p, vec2 uv, float t, float whiteAmt, vec3 deepLeft, vec3 deepMid) {
+  vec3 patternRadialBloom(vec2 p, vec2 uv, float t, float whiteAmt, vec3 deepLeft, vec3 deepMid, vec4 params) {
+    float ringScale = max(0.2, params.x);
+    float bloomWarp = max(0.0, params.y);
+    float haloSpread = max(0.0, params.z);
+    float coreGlow = max(0.0, params.w);
+
     float ph = u_phaseOffset * 6.2831;
     float whiteNorm = clamp(whiteAmt / 1.25, 0.0, 1.0);
 
-    vec2 centerA = vec2(-0.68 + 0.28 * sin(t * 0.32 + ph), 0.08 + 0.16 * cos(t * 0.41 + ph));
-    vec2 centerB = vec2(0.72 + 0.26 * cos(t * 0.28 + ph * 1.4), -0.06 + 0.18 * sin(t * 0.37 + 1.6));
+    vec2 centerA = vec2((-0.68 + 0.28 * sin(t * 0.32 + ph)) * haloSpread, (0.08 + 0.16 * cos(t * 0.41 + ph)) * (0.35 + 0.65 * haloSpread));
+    vec2 centerB = vec2((0.72 + 0.26 * cos(t * 0.28 + ph * 1.4)) * haloSpread, (-0.06 + 0.18 * sin(t * 0.37 + 1.6)) * (0.35 + 0.65 * haloSpread));
 
-    float nWarp = snoise(p * 1.15 + vec2(t * 0.12, -t * 0.09)) * 0.10;
+    float nWarp = snoise(p * 1.15 + vec2(t * 0.12, -t * 0.09)) * (0.10 * bloomWarp);
     float dA = length((p - centerA) * vec2(0.86, 1.18)) + nWarp;
     float dB = length((p - centerB) * vec2(0.86, 1.18)) - nWarp * 0.8;
 
-    float ringA = 0.5 + 0.5 * sin(dA * 7.2 - t * 1.05);
-    float ringB = 0.5 + 0.5 * sin(dB * 6.4 - t * 0.88 + 1.5);
+    float ringA = 0.5 + 0.5 * sin(dA * (7.2 * ringScale) - t * 1.05);
+    float ringB = 0.5 + 0.5 * sin(dB * (6.4 * ringScale) - t * 0.88 + 1.5);
     float haloA = exp(-dA * dA * 2.1);
     float haloB = exp(-dB * dB * 1.9);
 
     vec3 col = mix(u_colorLeft, u_colorMid, smoothstep(0.15, 0.85, ringA));
     col = mix(col, u_rightReturnColor, smoothstep(0.18, 0.88, ringB) * 0.62);
-    col = mix(col, u_colorAccent, clamp((haloA * 0.55 + haloB * 0.72), 0.0, 1.0));
+    col = mix(col, u_colorAccent, clamp((haloA * 0.55 + haloB * 0.72) * (0.5 + 0.5 * coreGlow), 0.0, 1.0));
     col = mix(col, mix(deepLeft, deepMid, 0.5), smoothstep(0.45, 0.05, ringA * 0.6 + ringB * 0.4) * 0.34);
 
-    // Radiant concentric ring peaks & core glow scaled by Wave White
+    // Radiant concentric ring peaks & core glow scaled by Wave White and Core Glow
     float peak = max(
       smoothstep(mix(0.84, 0.42, whiteNorm), 0.99, ringA) * (0.45 + 0.55 * haloA),
       smoothstep(mix(0.84, 0.42, whiteNorm), 0.99, ringB) * (0.45 + 0.55 * haloB)
     );
     float coreBloom = exp(-dA * dA * 5.2) * 0.65 + exp(-dB * dB * 4.8) * 0.75;
-    col = mix(col, mix(u_colorHighlight, u_colorAccent, 0.22), clamp((peak * 0.7 + coreBloom * 0.55) * min(1.2, whiteAmt), 0.0, 0.78));
+    col = mix(col, mix(u_colorHighlight, u_colorAccent, 0.22), clamp((peak * 0.7 + coreBloom * 0.55) * min(1.2, whiteAmt) * coreGlow, 0.0, 0.85));
     return col;
   }
 
@@ -328,15 +360,15 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
 
     vec3 col;
     if (u_pattern < 0.5) {
-      col = patternSilkWaves(p, vUv, t, whiteAmt, deepLeft, deepMid);
+      col = patternSilkWaves(p, vUv, t, whiteAmt, deepLeft, deepMid, u_patternParams);
     } else if (u_pattern < 1.5) {
-      col = patternAuroraMesh(p, vUv, t, whiteAmt, deepLeft, deepMid);
+      col = patternAuroraMesh(p, vUv, t, whiteAmt, deepLeft, deepMid, u_patternParams);
     } else if (u_pattern < 2.5) {
-      col = patternLiquidMarble(p, vUv, t, whiteAmt, deepLeft, deepMid);
+      col = patternLiquidMarble(p, vUv, t, whiteAmt, deepLeft, deepMid, u_patternParams);
     } else if (u_pattern < 3.5) {
-      col = patternPrismaticStripes(p, vUv, t, whiteAmt, deepLeft, deepMid);
+      col = patternPrismaticStripes(p, vUv, t, whiteAmt, deepLeft, deepMid, u_patternParams);
     } else {
-      col = patternRadialBloom(p, vUv, t, whiteAmt, deepLeft, deepMid);
+      col = patternRadialBloom(p, vUv, t, whiteAmt, deepLeft, deepMid, u_patternParams);
     }
 
     // Anti-banding dither on raw backdrop pass

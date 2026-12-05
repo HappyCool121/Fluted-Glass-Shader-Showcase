@@ -204,6 +204,7 @@
           </div>
           <div class="studio-header-actions">
             <button id="studio-randomize" type="button" class="control-btn control-btn--compact">Randomize</button>
+            <button id="studio-reset-pattern" type="button" class="control-btn control-btn--compact">Reset Pattern</button>
             <button id="studio-reset-preset" type="button" class="control-btn control-btn--compact">Reset Preset</button>
             <button id="studio-copy-palette" type="button" class="control-btn control-btn--compact">Copy Palette</button>
           </div>
@@ -278,6 +279,43 @@
                 <input id="studio-apply-all" type="checkbox" />
                 <span>Apply pattern to all</span>
               </label>
+            </div>
+          </div>
+
+          <div class="studio-row studio-row--params">
+            <span class="studio-row-label">Tune</span>
+            <div class="studio-params-grid" role="group" aria-label="Pattern-specific procedural controls">
+              <div class="drawer-control">
+                <div class="drawer-control-head">
+                  <label id="pattern-param-0-label" for="pattern-param-0" class="control-label">Wave Scale</label>
+                  <output id="pattern-param-0-value" for="pattern-param-0" class="speed-readout">1.00×</output>
+                </div>
+                <input id="pattern-param-0" class="drawer-slider" type="range" min="0.35" max="2.2" step="0.05" value="1" />
+              </div>
+
+              <div class="drawer-control">
+                <div class="drawer-control-head">
+                  <label id="pattern-param-1-label" for="pattern-param-1" class="control-label">Flow Warp</label>
+                  <output id="pattern-param-1-value" for="pattern-param-1" class="speed-readout">1.00×</output>
+                </div>
+                <input id="pattern-param-1" class="drawer-slider" type="range" min="0" max="2.2" step="0.05" value="1" />
+              </div>
+
+              <div class="drawer-control">
+                <div class="drawer-control-head">
+                  <label id="pattern-param-2-label" for="pattern-param-2" class="control-label">Wave Contrast</label>
+                  <output id="pattern-param-2-value" for="pattern-param-2" class="speed-readout">1.00×</output>
+                </div>
+                <input id="pattern-param-2" class="drawer-slider" type="range" min="0.2" max="2" step="0.05" value="1" />
+              </div>
+
+              <div class="drawer-control">
+                <div class="drawer-control-head">
+                  <label id="pattern-param-3-label" for="pattern-param-3" class="control-label">Ribbon Sweep</label>
+                  <output id="pattern-param-3-value" for="pattern-param-3" class="speed-readout">1.00×</output>
+                </div>
+                <input id="pattern-param-3" class="drawer-slider" type="range" min="0" max="2.2" step="0.05" value="1" />
+              </div>
             </div>
           </div>
 
