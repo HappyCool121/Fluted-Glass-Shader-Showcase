@@ -1,0 +1,540 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Fluted Glass Shader Showcase</title>
+    <meta
+      name="description"
+      content="Eight animated Three.js custom GLSL fluted glass banners with pastel studio lighting, organic curvature, and interactive playback controls."
+    />
+    <meta property="og:title" content="Fluted Glass Shader Showcase" />
+    <meta
+      property="og:description"
+      content="Eight animated Three.js custom GLSL fluted glass banners with pastel studio lighting, organic curvature, and interactive playback controls."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <header class="topbar" role="banner">
+      <div class="topbar-inner">
+        <div class="brand-lockup">
+          <h1 class="brand-title">Fluted Glass</h1>
+          <span class="brand-sep" aria-hidden="true">/</span>
+          <span class="brand-meta">Three.js GLSL Study</span>
+        </div>
+
+        <div class="controls-bar" role="toolbar" aria-label="Banner playback and preview controls">
+          <button
+            id="toggle-play"
+            type="button"
+            class="control-btn control-btn--primary"
+            aria-pressed="false"
+            aria-label="Pause banner animation"
+          >
+            <svg class="btn-icon" id="icon-pause" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <rect x="3" y="2.5" width="3.5" height="11" rx="1" />
+              <rect x="9.5" y="2.5" width="3.5" height="11" rx="1" />
+            </svg>
+            <svg class="btn-icon is-hidden" id="icon-play" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <path d="M4 2.75a.75.75 0 0 1 1.14-.64l8.25 5.25a.75.75 0 0 1 0 1.28l-8.25 5.25A.75.75 0 0 1 4 13.25V2.75Z" />
+            </svg>
+            <span id="toggle-play-label">Pause</span>
+          </button>
+
+          <div class="speed-control">
+            <label for="speed-slider" class="control-label">Speed</label>
+            <input
+              id="speed-slider"
+              type="range"
+              min="0.25"
+              max="2"
+              step="0.05"
+              value="1"
+              aria-label="Motion speed multiplier"
+            />
+            <output id="speed-value" for="speed-slider" class="speed-readout">1.00×</output>
+          </div>
+
+          <div class="speed-control" id="refraction-control">
+            <label for="refraction-slider" class="control-label">Refraction</label>
+            <input
+              id="refraction-slider"
+              type="range"
+              min="0"
+              max="4"
+              step="0.05"
+              value="1.6"
+              aria-label="Liquid glass refraction strength"
+            />
+            <output id="refraction-value" for="refraction-slider" class="speed-readout">1.60×</output>
+          </div>
+
+          <button
+            id="toggle-glass"
+            type="button"
+            class="control-btn"
+            aria-pressed="true"
+            aria-label="Toggle fluted glass spline overlay"
+          >
+            Glass Overlay
+          </button>
+
+          <button
+            id="toggle-controls"
+            type="button"
+            class="control-btn"
+            aria-expanded="true"
+            aria-pressed="true"
+            aria-controls="glass-drawer"
+            aria-label="Toggle advanced glass controls"
+          >
+            Glass Controls
+          </button>
+
+          <button
+            id="toggle-card"
+            type="button"
+            class="control-btn"
+            aria-pressed="false"
+            aria-label="Toggle Preview UI Card overlay"
+          >
+            Preview UI Card
+          </button>
+        </div>
+      </div>
+
+      <div id="glass-drawer" class="glass-drawer" role="region" aria-label="Fluted glass optical controls">
+        <div class="glass-drawer-inner">
+          <div class="drawer-grid">
+            <div class="drawer-control">
+              <div class="drawer-control-head">
+                <label for="rib-curve-slider" class="control-label">Rib Curve</label>
+                <output id="rib-curve-value" for="rib-curve-slider" class="speed-readout">1.30×</output>
+              </div>
+              <input id="rib-curve-slider" class="drawer-slider" type="range" min="0.5" max="2.5" step="0.05" value="1.3" />
+            </div>
+
+            <div class="drawer-control">
+              <div class="drawer-control-head">
+                <label for="divisions-slider" class="control-label">Divisions</label>
+                <output id="divisions-value" for="divisions-slider" class="speed-readout">1.20×</output>
+              </div>
+              <input id="divisions-slider" class="drawer-slider" type="range" min="0" max="2" step="0.05" value="1.2" />
+            </div>
+
+            <div class="drawer-control">
+              <div class="drawer-control-head">
+                <label for="flutes-slider" class="control-label">Flute Count</label>
+                <output id="flutes-value" for="flutes-slider" class="speed-readout">12 ribs</output>
+              </div>
+              <input id="flutes-slider" class="drawer-slider" type="range" min="6" max="22" step="1" value="12" />
+            </div>
+
+            <div class="drawer-control">
+              <div class="drawer-control-head">
+                <label for="angle-slider" class="control-label">Angle</label>
+                <output id="angle-value" for="angle-slider" class="speed-readout">26.5°</output>
+              </div>
+              <input id="angle-slider" class="drawer-slider" type="range" min="-45" max="45" step="0.5" value="26.5" />
+            </div>
+
+            <div class="drawer-control">
+              <div class="drawer-control-head">
+                <label for="curvature-slider" class="control-label">Sweep Bend</label>
+                <output id="curvature-value" for="curvature-slider" class="speed-readout">0.21</output>
+              </div>
+              <input id="curvature-slider" class="drawer-slider" type="range" min="0" max="0.45" step="0.01" value="0.21" />
+            </div>
+
+            <div class="drawer-control">
+              <div class="drawer-control-head">
+                <label for="highlights-slider" class="control-label">Highlights</label>
+                <output id="highlights-value" for="highlights-slider" class="speed-readout">1.15×</output>
+              </div>
+              <input id="highlights-slider" class="drawer-slider" type="range" min="0" max="2" step="0.05" value="1.15" />
+            </div>
+
+            <div class="drawer-control">
+              <div class="drawer-control-head">
+                <label for="wave-white-slider" class="control-label">Wave White</label>
+                <output id="wave-white-value" for="wave-white-slider" class="speed-readout">0.70×</output>
+              </div>
+              <input id="wave-white-slider" class="drawer-slider" type="range" min="0" max="1.5" step="0.05" value="0.7" />
+            </div>
+
+            <div class="drawer-control">
+              <div class="drawer-control-head">
+                <label for="frost-slider" class="control-label">Frost Blur</label>
+                <output id="frost-value" for="frost-slider" class="speed-readout">1.00×</output>
+              </div>
+              <input id="frost-slider" class="drawer-slider" type="range" min="0" max="2.5" step="0.05" value="1" />
+            </div>
+          </div>
+
+          <div class="drawer-actions">
+            <button id="reset-glass" type="button" class="control-btn control-btn--compact">Reset Glass</button>
+            <button id="copy-glass" type="button" class="control-btn control-btn--compact">Copy Settings</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main
+      id="showcase"
+      class="showcase"
+      data-playing="true"
+      data-speed="1.00"
+      data-refraction="1.60"
+      data-glass-overlay="true"
+      data-preview-cards="false"
+    >
+      <section class="banner-section" data-theme-id="cyber_violet" aria-labelledby="title-cyber_violet">
+        <div class="banner-meta-row">
+          <h2 id="title-cyber_violet" class="banner-title">Cyber Violet</h2>
+          <div class="palette-meta">
+            <span class="swatch-strip" aria-hidden="true">
+              <span class="swatch" style="background:#7654F5"></span>
+              <span class="swatch" style="background:#9592FF"></span>
+              <span class="swatch" style="background:#C4F3FF"></span>
+              <span class="swatch" style="background:#F8FDFF"></span>
+            </span>
+            <span class="meta-text">Electric Violet · Periwinkle · Ice Cyan · Cool White</span>
+          </div>
+        </div>
+        <div
+          class="banner-frame banner-frame--cyber-violet"
+          data-testid="banner-cyber_violet"
+          data-theme="cyber_violet"
+        >
+          <div class="banner-canvas-host" data-canvas-host="cyber_violet"></div>
+          <div class="preview-overlay" aria-hidden="true">
+            <div class="ui-card ui-card--transfer">
+              <div class="ui-card-topbar">
+                <span class="window-dots" aria-hidden="true">
+                  <span class="dot dot--red"></span>
+                  <span class="dot dot--amber"></span>
+                  <span class="dot dot--green"></span>
+                </span>
+                <span class="window-url">versine.app</span>
+              </div>
+              <div class="ui-card-body">
+                <div class="chat-bubble-user">Send Sam $40 for the concert tickets</div>
+                <p class="chat-reply">Done. I sent Sam $40 with Versine.</p>
+                <div class="transfer-receipt">
+                  <div class="receipt-row">
+                    <span class="receipt-label">Transfer</span>
+                    <span class="receipt-time">Just now</span>
+                  </div>
+                  <div class="receipt-amount">$40.00</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="banner-section" data-theme-id="rose_pearl" aria-labelledby="title-rose_pearl">
+        <div class="banner-meta-row">
+          <h2 id="title-rose_pearl" class="banner-title">Rose Pearl</h2>
+          <div class="palette-meta">
+            <span class="swatch-strip" aria-hidden="true">
+              <span class="swatch" style="background:#9482F8"></span>
+              <span class="swatch" style="background:#F26C9E"></span>
+              <span class="swatch" style="background:#F4C8E8"></span>
+              <span class="swatch" style="background:#FFF8FA"></span>
+            </span>
+            <span class="meta-text">Periwinkle · Rose Pink · Blush Lilac · Warm Pearl</span>
+          </div>
+        </div>
+        <div
+          class="banner-frame banner-frame--rose-pearl"
+          data-testid="banner-rose_pearl"
+          data-theme="rose_pearl"
+        >
+          <div class="banner-canvas-host" data-canvas-host="rose_pearl"></div>
+          <div class="preview-overlay" aria-hidden="true">
+            <div class="ui-card ui-card--assistants">
+              <div class="ui-section-heading">Assistants</div>
+              <div class="assistant-row">
+                <div>
+                  <div class="assistant-name">ChatGPT</div>
+                  <div class="assistant-desc">Auto-sends up to $30</div>
+                </div>
+                <div class="segmented-preview">
+                  <span>Ask</span>
+                  <span class="is-active">Auto</span>
+                </div>
+              </div>
+              <div class="assistant-row">
+                <div>
+                  <div class="assistant-name">Claude</div>
+                  <div class="assistant-desc">Asks every time</div>
+                </div>
+                <div class="segmented-preview">
+                  <span class="is-active">Ask</span>
+                  <span>Auto</span>
+                </div>
+              </div>
+              <div class="assistant-row">
+                <div>
+                  <div class="assistant-name">Gemini</div>
+                  <div class="assistant-desc">Auto-sends up to $10</div>
+                </div>
+                <div class="segmented-preview">
+                  <span>Ask</span>
+                  <span class="is-active">Auto</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="banner-section" data-theme-id="solar_peach" aria-labelledby="title-solar_peach">
+        <div class="banner-meta-row">
+          <h2 id="title-solar_peach" class="banner-title">Solar Peach</h2>
+          <div class="palette-meta">
+            <span class="swatch-strip" aria-hidden="true">
+              <span class="swatch" style="background:#F8C446"></span>
+              <span class="swatch" style="background:#FBA86E"></span>
+              <span class="swatch" style="background:#EE766B"></span>
+              <span class="swatch" style="background:#FFFDF6"></span>
+            </span>
+            <span class="meta-text">Warm Gold · Apricot · Coral Pink · Cream White</span>
+          </div>
+        </div>
+        <div
+          class="banner-frame banner-frame--solar-peach"
+          data-testid="banner-solar_peach"
+          data-theme="solar_peach"
+        >
+          <div class="banner-canvas-host" data-canvas-host="solar_peach"></div>
+          <div class="preview-overlay" aria-hidden="true">
+            <div class="ui-card ui-card--payouts">
+              <div class="payout-kicker">Tournament payouts</div>
+              <div class="payout-amount-row">
+                <span class="payout-figure">$1,550.00</span>
+                <span class="payout-total">of $2,500.00</span>
+              </div>
+              <div class="payout-track"><div class="payout-fill"></div></div>
+              <div class="payout-sub">62 of 100 people paid</div>
+              <div class="payout-list">
+                <div class="payout-item">
+                  <span>Sam Rivera</span>
+                  <span class="payout-item-amount">$25.00</span>
+                </div>
+                <div class="payout-item">
+                  <span>Maya Chen</span>
+                  <span class="payout-item-amount">$25.00</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="banner-section" data-theme-id="mint_sky" aria-labelledby="title-mint_sky">
+        <div class="banner-meta-row">
+          <h2 id="title-mint_sky" class="banner-title">Mint Sky</h2>
+          <div class="palette-meta">
+            <span class="swatch-strip" aria-hidden="true">
+              <span class="swatch" style="background:#80DDB0"></span>
+              <span class="swatch" style="background:#6498F4"></span>
+              <span class="swatch" style="background:#CCF6EB"></span>
+              <span class="swatch" style="background:#F6FFFC"></span>
+            </span>
+            <span class="meta-text">Soft Mint · Cornflower Blue · Pale Aqua · Mint White</span>
+          </div>
+        </div>
+        <div
+          class="banner-frame banner-frame--mint-sky"
+          data-testid="banner-mint_sky"
+          data-theme="mint_sky"
+        >
+          <div class="banner-canvas-host" data-canvas-host="mint_sky"></div>
+          <div class="preview-overlay" aria-hidden="true">
+            <div class="ui-card ui-card--workflow">
+              <div class="workflow-col">
+                <span class="workflow-chip">Mail</span>
+                <span class="workflow-chip">Sheets</span>
+                <span class="workflow-chip">Calendar</span>
+              </div>
+              <div class="workflow-hub" aria-hidden="true">
+                <span class="workflow-hub-mark"></span>
+              </div>
+              <div class="workflow-col">
+                <span class="workflow-chip">Sam R.</span>
+                <span class="workflow-chip">Maya C.</span>
+                <span class="workflow-chip">Jordan L.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="banner-section" data-theme-id="sunset_orchid" aria-labelledby="title-sunset_orchid">
+        <div class="banner-meta-row">
+          <h2 id="title-sunset_orchid" class="banner-title">Sunset Orchid</h2>
+          <div class="palette-meta">
+            <span class="swatch-strip" aria-hidden="true">
+              <span class="swatch" style="background:#D664F0"></span>
+              <span class="swatch" style="background:#FF856E"></span>
+              <span class="swatch" style="background:#FCD0E8"></span>
+              <span class="swatch" style="background:#FFF9FB"></span>
+            </span>
+            <span class="meta-text">Orchid · Tangerine Coral · Lavender Pink · Silk Blush</span>
+          </div>
+        </div>
+        <div
+          class="banner-frame banner-frame--sunset-orchid"
+          data-testid="banner-sunset_orchid"
+          data-theme="sunset_orchid"
+        >
+          <div class="banner-canvas-host" data-canvas-host="sunset_orchid"></div>
+          <div class="preview-overlay" aria-hidden="true">
+            <div class="ui-card ui-card--metrics">
+              <div class="ui-section-heading">Monthly Volume</div>
+              <div class="payout-amount-row">
+                <span class="payout-figure">$48,920</span>
+                <span class="metric-badge">+18.4%</span>
+              </div>
+              <div class="metric-bars" aria-hidden="true">
+                <span style="height:42%"></span>
+                <span style="height:64%"></span>
+                <span style="height:54%"></span>
+                <span style="height:78%"></span>
+                <span style="height:92%" class="is-highlight"></span>
+                <span style="height:70%"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="banner-section" data-theme-id="cobalt_glacier" aria-labelledby="title-cobalt_glacier">
+        <div class="banner-meta-row">
+          <h2 id="title-cobalt_glacier" class="banner-title">Cobalt Glacier</h2>
+          <div class="palette-meta">
+            <span class="swatch-strip" aria-hidden="true">
+              <span class="swatch" style="background:#4C74F8"></span>
+              <span class="swatch" style="background:#38B2F6"></span>
+              <span class="swatch" style="background:#B8ECFF"></span>
+              <span class="swatch" style="background:#F7FCFF"></span>
+            </span>
+            <span class="meta-text">Deep Cobalt · Cerulean · Frost Blue · Glacial White</span>
+          </div>
+        </div>
+        <div
+          class="banner-frame banner-frame--cobalt-glacier"
+          data-testid="banner-cobalt_glacier"
+          data-theme="cobalt_glacier"
+        >
+          <div class="banner-canvas-host" data-canvas-host="cobalt_glacier"></div>
+          <div class="preview-overlay" aria-hidden="true">
+            <div class="ui-card ui-card--status">
+              <div class="ui-section-heading">Edge Deployments</div>
+              <div class="assistant-row">
+                <div>
+                  <div class="assistant-name">us-west-2</div>
+                  <div class="assistant-desc">v2.14.0 · 18ms p95</div>
+                </div>
+                <span class="status-pill status-pill--live">Live</span>
+              </div>
+              <div class="assistant-row">
+                <div>
+                  <div class="assistant-name">eu-central-1</div>
+                  <div class="assistant-desc">v2.14.0 · 22ms p95</div>
+                </div>
+                <span class="status-pill status-pill--live">Live</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="banner-section" data-theme-id="matcha_lime" aria-labelledby="title-matcha_lime">
+        <div class="banner-meta-row">
+          <h2 id="title-matcha_lime" class="banner-title">Matcha Lime</h2>
+          <div class="palette-meta">
+            <span class="swatch-strip" aria-hidden="true">
+              <span class="swatch" style="background:#AEE65E"></span>
+              <span class="swatch" style="background:#5CD69C"></span>
+              <span class="swatch" style="background:#EBF8B8"></span>
+              <span class="swatch" style="background:#FCFFF5"></span>
+            </span>
+            <span class="meta-text">Chartreuse · Pistachio · Lemon Cream · Soft Ivory</span>
+          </div>
+        </div>
+        <div
+          class="banner-frame banner-frame--matcha-lime"
+          data-testid="banner-matcha_lime"
+          data-theme="matcha_lime"
+        >
+          <div class="banner-canvas-host" data-canvas-host="matcha_lime"></div>
+          <div class="preview-overlay" aria-hidden="true">
+            <div class="ui-card ui-card--payouts">
+              <div class="payout-kicker">Carbon offset goal</div>
+              <div class="payout-amount-row">
+                <span class="payout-figure">84.2 t</span>
+                <span class="payout-total">of 100 t CO₂</span>
+              </div>
+              <div class="payout-track"><div class="payout-fill" style="width:84%"></div></div>
+              <div class="payout-sub">Verified across 14 studio regions</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="banner-section" data-theme-id="lagoon_iris" aria-labelledby="title-lagoon_iris">
+        <div class="banner-meta-row">
+          <h2 id="title-lagoon_iris" class="banner-title">Lagoon Iris</h2>
+          <div class="palette-meta">
+            <span class="swatch-strip" aria-hidden="true">
+              <span class="swatch" style="background:#42D4DA"></span>
+              <span class="swatch" style="background:#7B7EF8"></span>
+              <span class="swatch" style="background:#BEF6F8"></span>
+              <span class="swatch" style="background:#F7FEFF"></span>
+            </span>
+            <span class="meta-text">Turquoise · Soft Indigo · Seafoam · Mist White</span>
+          </div>
+        </div>
+        <div
+          class="banner-frame banner-frame--lagoon-iris"
+          data-testid="banner-lagoon_iris"
+          data-theme="lagoon_iris"
+        >
+          <div class="banner-canvas-host" data-canvas-host="lagoon_iris"></div>
+          <div class="preview-overlay" aria-hidden="true">
+            <div class="ui-card ui-card--assistants">
+              <div class="ui-section-heading">Shader Presets</div>
+              <div class="assistant-row">
+                <div>
+                  <div class="assistant-name">Optical IOR</div>
+                  <div class="assistant-desc">Crown &amp; flint RGB split</div>
+                </div>
+                <span class="status-pill">1.52</span>
+              </div>
+              <div class="assistant-row">
+                <div>
+                  <div class="assistant-name">Flute Geometry</div>
+                  <div class="assistant-desc">26.5° concave splines</div>
+                </div>
+                <span class="status-pill">12 ribs</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

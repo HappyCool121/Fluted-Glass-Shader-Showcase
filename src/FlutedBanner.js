@@ -1,0 +1,335 @@
+import * as THREE from 'three';
+import {
+  BACKDROP_FRAGMENT_SHADER,
+  FLUTED_GLASS_FRAGMENT_SHADER,
+  FLUTED_VERTEX_SHADER,
+} from './flutedShader.js';
+import { SHARED_GEOMETRY, hexToSrgbTuple } from './themes.js';
+import {
+  DEFAULT_GLASS_SETTINGS,
+  degreesToRadians,
+  fluteCountToFreq,
+} from './bannerMath.ts';
+
+/**
+ * Probe once whether WebGL2 is running on a software rasterizer (SwiftShader, llvmpipe, WARP).
+ * Used strictly for rendering cost (pixel ratio and frame pacing), never for changing visual output.
+ */
+let cachedSoftwareGl = null;
+
+export function detectSoftwareWebGL() {
+  if (cachedSoftwareGl !== null) {
+    return cachedSoftwareGl;
+  }
+  if (typeof document === 'undefined') {
+    cachedSoftwareGl = false;
+    return false;
+  }
+  try {
+    const probeCanvas = document.createElement('canvas');
+    const gl = probeCanvas.getContext('webgl2') || probeCanvas.getContext('webgl');
+    if (!gl) {
+      cachedSoftwareGl = true;
+      return true;
+    }
+    const debugExt = gl.getExtension('WEBGL_debug_renderer_info');
+    const rendererParam = debugExt ? debugExt.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const rendererStr = String(gl.getParameter(rendererParam) || '');
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    cachedSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(rendererStr);
+  } catch {
+    cachedSoftwareGl = false;
+  }
+  return cachedSoftwareGl;
+}
+
+/**
+ * Reusable Two-Pass Three.js controller for a single fluted glass banner.
+ *
+ * Pass 1 renders a continuous, unbroken animated pastel color-wave canvas into
+ * an offscreen WebGLRenderTarget. Pass 2 overlays a fixed curved fluted glass pane
+ * that samples Pass 1's texture with Snell's-law RGB refraction & chromatic dispersion.
+ */
+export class FlutedBanner {
+  /**
+   * @param {HTMLElement} containerEl
+   * @param {object} themeConfig
+   */
+  constructor(containerEl, themeConfig) {
+    this.containerEl = containerEl;
+    this.theme = themeConfig;
+    this.isSoftwareGl = detectSoftwareWebGL();
+    this.isVisible = true;
+    this.isDisposed = false;
+    this.contextLost = false;
+    this.time = 0;
+
+    this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: false,
+      alpha: false,
+      powerPreference: 'high-performance',
+      depth: false,
+      stencil: false,
+    });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+
+    this.canvas = this.renderer.domElement;
+    this.canvas.setAttribute('aria-hidden', 'true');
+    this.containerEl.appendChild(this.canvas);
+
+    const toVec3 = (hex) => {
+      const [r, g, b] = hexToSrgbTuple(hex);
+      return new THREE.Vector3(r, g, b);
+    };
+
+    const rect = this.containerEl.getBoundingClientRect();
+    const initialAspect = rect.height > 0 ? rect.width / rect.height : SHARED_GEOMETRY.aspectRatio;
+
+    // Offscreen RenderTarget for Pass 1 (continuous animated color canvas)
+    this.backdropTarget = new THREE.WebGLRenderTarget(2, 2, {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      wrapS: THREE.MirroredRepeatWrapping,
+      wrapT: THREE.MirroredRepeatWrapping,
+      depthBuffer: false,
+      stencilBuffer: false,
+      type: THREE.UnsignedByteType,
+    });
+
+    // Shared fullscreen quad geometry
+    this.geometry = new THREE.PlaneGeometry(2, 2);
+
+    // PASS 1 Scene: Continuous unbroken animated color waves
+    this.backdropScene = new THREE.Scene();
+    this.backdropUniforms = {
+      u_time: { value: 0 },
+      u_aspect: { value: initialAspect },
+      u_phaseOffset: { value: themeConfig.phaseOffset ?? 0 },
+
+      u_colorLeft: { value: toVec3(themeConfig.colorLeft) },
+      u_colorMid: { value: toVec3(themeConfig.colorMid) },
+      u_colorAccent: { value: toVec3(themeConfig.colorAccent) },
+      u_colorHighlight: { value: toVec3(themeConfig.colorHighlight) },
+      u_rightReturnColor: { value: toVec3(themeConfig.rightReturnColor || themeConfig.colorMid) },
+      u_creviceTint: { value: toVec3(themeConfig.creviceTint) },
+
+      u_washCenter: { value: themeConfig.washCenter ?? 0.61 },
+      u_washWidth: { value: themeConfig.washWidth ?? 0.24 },
+      u_washStrength: { value: themeConfig.washStrength ?? 0.88 },
+      u_topAccentStrength: { value: themeConfig.topAccentStrength ?? 0.24 },
+      u_waveWhite: { value: DEFAULT_GLASS_SETTINGS.waveWhite },
+    };
+
+    this.backdropMaterial = new THREE.ShaderMaterial({
+      uniforms: this.backdropUniforms,
+      vertexShader: FLUTED_VERTEX_SHADER,
+      fragmentShader: BACKDROP_FRAGMENT_SHADER,
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.backdropMesh = new THREE.Mesh(this.geometry, this.backdropMaterial);
+    this.backdropScene.add(this.backdropMesh);
+
+    // PASS 2 Scene: Stationary curved fluted glass spline overlay refracting Pass 1
+    this.glassScene = new THREE.Scene();
+    this.glassUniforms = {
+      u_backdropTex: { value: this.backdropTarget.texture },
+      u_aspect: { value: initialAspect },
+      u_angle: { value: SHARED_GEOMETRY.angle },
+      u_freq: { value: SHARED_GEOMETRY.fluteFreq },
+      u_curvature: { value: SHARED_GEOMETRY.curvature },
+      u_phaseOffset: { value: themeConfig.phaseOffset ?? 0 },
+      u_refraction: { value: DEFAULT_GLASS_SETTINGS.refraction },
+      u_ribCurve: { value: DEFAULT_GLASS_SETTINGS.ribCurve },
+      u_divisionStrength: { value: DEFAULT_GLASS_SETTINGS.divisionStrength },
+      u_highlightStrength: { value: DEFAULT_GLASS_SETTINGS.highlightStrength },
+      u_frost: { value: DEFAULT_GLASS_SETTINGS.frost },
+      u_glassEnabled: { value: 1.0 },
+      u_cardLens: { value: 0 },
+
+      u_colorAccent: { value: toVec3(themeConfig.colorAccent) },
+      u_colorHighlight: { value: toVec3(themeConfig.colorHighlight) },
+      u_creviceTint: { value: toVec3(themeConfig.creviceTint) },
+
+      u_washCenter: { value: themeConfig.washCenter ?? 0.61 },
+      u_washWidth: { value: themeConfig.washWidth ?? 0.24 },
+      u_washStrength: { value: themeConfig.washStrength ?? 0.88 },
+    };
+
+    this.glassMaterial = new THREE.ShaderMaterial({
+      uniforms: this.glassUniforms,
+      vertexShader: FLUTED_VERTEX_SHADER,
+      fragmentShader: FLUTED_GLASS_FRAGMENT_SHADER,
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.glassMesh = new THREE.Mesh(this.geometry, this.glassMaterial);
+    this.glassScene.add(this.glassMesh);
+
+    this.handleContextLost = this.handleContextLost.bind(this);
+    this.handleContextRestored = this.handleContextRestored.bind(this);
+
+    this.canvas.addEventListener('webglcontextlost', this.handleContextLost, false);
+    this.canvas.addEventListener('webglcontextrestored', this.handleContextRestored, false);
+
+    this.resize();
+
+    this.resizeObserver = new ResizeObserver(() => {
+      this.resize();
+      this.render(true);
+    });
+    this.resizeObserver.observe(this.containerEl);
+
+    this.intersectionObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          this.isVisible = entry.isIntersecting;
+          if (this.isVisible) {
+            this.render(true);
+          }
+        }
+      },
+      { rootMargin: '80px 0px' },
+    );
+    this.intersectionObserver.observe(this.containerEl);
+  }
+
+  handleContextLost(event) {
+    event.preventDefault();
+    this.contextLost = true;
+  }
+
+  handleContextRestored() {
+    this.contextLost = false;
+    this.resize();
+    this.render(true);
+  }
+
+  resize() {
+    if (this.isDisposed) return;
+    const rect = this.containerEl.getBoundingClientRect();
+    const width = Math.max(1, Math.round(rect.width));
+    const height = Math.max(1, Math.round(rect.height));
+    const dpr = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+
+    this.renderer.setPixelRatio(dpr);
+    this.renderer.setSize(width, height, false);
+    this.backdropTarget.setSize(Math.max(1, Math.round(width * dpr)), Math.max(1, Math.round(height * dpr)));
+
+    const aspect = width / height;
+    this.backdropUniforms.u_aspect.value = aspect;
+    this.glassUniforms.u_aspect.value = aspect;
+  }
+
+  /**
+   * Toggle the stationary refractive fluted glass spline overlay on or off.
+   * When disabled, Pass 1's raw continuous animated color canvas renders directly.
+   * @param {boolean} enabled
+   * @param {boolean} [forceRender=true]
+   */
+  setGlassEnabled(enabled, forceRender = true) {
+    this.glassUniforms.u_glassEnabled.value = enabled ? 1.0 : 0.0;
+    if (forceRender) {
+      this.render(true);
+    }
+  }
+
+  /**
+   * Adjust optical glass refraction / chromatic dispersion strength (0..4).
+   * @param {number} strength
+   * @param {boolean} [forceRender=true]
+   */
+  setRefraction(strength, forceRender = true) {
+    this.glassUniforms.u_refraction.value = strength;
+    if (forceRender) {
+      this.render(true);
+    }
+  }
+
+  /**
+   * Apply a full set of live optical glass and wave-highlight controls.
+   * @param {import('./bannerMath.ts').GlassSettings} settings
+   * @param {boolean} [forceRender=true]
+   */
+  setGlassSettings(settings, forceRender = true) {
+    const angleRad = degreesToRadians(settings.angleDeg);
+    const freq = fluteCountToFreq(settings.fluteCount, SHARED_GEOMETRY.aspectRatio, angleRad);
+
+    this.backdropUniforms.u_waveWhite.value = settings.waveWhite;
+
+    this.glassUniforms.u_refraction.value = settings.refraction;
+    this.glassUniforms.u_ribCurve.value = settings.ribCurve;
+    this.glassUniforms.u_divisionStrength.value = settings.divisionStrength;
+    this.glassUniforms.u_freq.value = freq;
+    this.glassUniforms.u_angle.value = angleRad;
+    this.glassUniforms.u_curvature.value = settings.curvature;
+    this.glassUniforms.u_highlightStrength.value = settings.highlightStrength;
+    this.glassUniforms.u_frost.value = settings.frost;
+
+    if (forceRender) {
+      this.render(true);
+    }
+  }
+
+  /**
+   * Enable or disable the liquid-glass perimeter bezel lens around the Preview UI Card.
+   * @param {boolean} enabled
+   * @param {boolean} [forceRender=true]
+   */
+  setCardLens(enabled, forceRender = true) {
+    this.glassUniforms.u_cardLens.value = enabled ? 1.0 : 0.0;
+    if (forceRender) {
+      this.render(true);
+    }
+  }
+
+  /**
+   * Set exact backdrop animation time in seconds and execute the two-pass render if visible.
+   * Note: Pass 2 glass splines remain stationary while Pass 1 color waves flow underneath.
+   * @param {number} seconds
+   * @param {boolean} [forceRender=false]
+   */
+  setTime(seconds, forceRender = false) {
+    this.time = seconds;
+    this.backdropUniforms.u_time.value = seconds;
+    this.render(forceRender);
+  }
+
+  render(force = false) {
+    if (this.isDisposed || this.contextLost) return;
+    if (!force && !this.isVisible) return;
+
+    // Pass 1: Render unbroken continuous animated color waves into offscreen texture
+    this.renderer.setRenderTarget(this.backdropTarget);
+    this.renderer.render(this.backdropScene, this.camera);
+
+    // Pass 2: Overlay fixed curved glass splines (or pass-through when Glass Overlay is OFF)
+    this.renderer.setRenderTarget(null);
+    this.renderer.render(this.glassScene, this.camera);
+  }
+
+  getGLContext() {
+    return this.renderer.getContext();
+  }
+
+  dispose() {
+    if (this.isDisposed) return;
+    this.isDisposed = true;
+    this.resizeObserver?.disconnect();
+    this.intersectionObserver?.disconnect();
+    this.canvas?.removeEventListener('webglcontextlost', this.handleContextLost);
+    this.canvas?.removeEventListener('webglcontextrestored', this.handleContextRestored);
+    this.backdropTarget.dispose();
+    this.geometry.dispose();
+    this.backdropMaterial.dispose();
+    this.glassMaterial.dispose();
+    this.renderer.dispose();
+    if (this.canvas.parentNode === this.containerEl) {
+      this.containerEl.removeChild(this.canvas);
+    }
+  }
+}
