@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_GLASS_PATTERN_ID,
   DEFAULT_GLASS_SETTINGS,
@@ -508,4 +511,50 @@ test('export presets, dimension clamping, duration clamping, and aspect labels a
   assert.equal(formatAspectRatioLabel(1080, 1080), '1:1');
   assert.equal(formatAspectRatioLabel(1080, 1350), '4:5');
   assert.equal(formatAspectRatioLabel(1920, 540), '3.56:1');
+});
+
+test('machine-readable catalog/presets.json exists and matches authoritative registries', () => {
+  const testDir = path.dirname(fileURLToPath(import.meta.url));
+  const catalogPath = path.resolve(testDir, '..', 'catalog', 'presets.json');
+  assert.ok(existsSync(catalogPath), 'catalog/presets.json must exist (run "bun run catalog")');
+
+  const catalog = JSON.parse(readFileSync(catalogPath, 'utf8'));
+  assert.equal(catalog.summary.presetCount, THEMES.length);
+  assert.equal(catalog.summary.mainShowcaseCount, SHOWCASE_PRESET_IDS.length);
+  assert.equal(catalog.summary.wavePatternCount, PATTERNS.length);
+  assert.equal(catalog.summary.glassPatternCount, GLASS_PATTERNS.length);
+  assert.equal(catalog.summary.glassTypeCount, GLASS_TYPES.length);
+  assert.equal(catalog.summary.exportResolutionPresetCount, EXPORT_RESOLUTION_PRESETS.length);
+
+  assert.deepEqual(
+    catalog.presets.map((p: { id: string }) => p.id),
+    THEMES.map((t) => t.id),
+  );
+  assert.deepEqual(
+    catalog.wavePatterns.map((p: { id: string }) => p.id),
+    PATTERNS.map((p) => p.id),
+  );
+  assert.deepEqual(
+    catalog.glassPatterns.map((p: { id: string }) => p.id),
+    GLASS_PATTERNS.map((p) => p.id),
+  );
+  assert.deepEqual(
+    catalog.glassTypes.map((p: { id: string }) => p.id),
+    GLASS_TYPES.map((p) => p.id),
+  );
+  assert.deepEqual(
+    catalog.exportResolutionPresets.map((p: { id: string }) => p.id),
+    EXPORT_RESOLUTION_PRESETS.map((p) => p.id),
+  );
+
+  for (const entry of catalog.presets) {
+    assert.ok(Array.isArray(entry.moods) && entry.moods.length > 0, `${entry.id}.moods missing`);
+    assert.ok(Array.isArray(entry.recommendedFor) && entry.recommendedFor.length > 0, `${entry.id}.recommendedFor missing`);
+    assert.ok(typeof entry.fallbackCssGradient === 'string' && entry.fallbackCssGradient.startsWith('linear-gradient('));
+    assert.ok(entry.recipe?.colorWave && entry.recipe?.glassOptics, `${entry.id}.recipe invalid`);
+    assert.equal(entry.recipe.colorWave.preset, entry.id);
+    assert.equal(entry.recipe.colorWave.pattern, THEME_BY_ID[entry.id].defaultPattern);
+    assert.equal(entry.recipe.glassOptics.glassPattern, THEME_BY_ID[entry.id].defaultGlassSettings.glassPattern);
+    assert.equal(entry.recipe.glassOptics.glassType, THEME_BY_ID[entry.id].defaultGlassSettings.glassType);
+  }
 });

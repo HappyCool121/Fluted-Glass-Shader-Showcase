@@ -1,0 +1,1445 @@
+{
+  "schemaVersion": "1.0.0",
+  "generatedBy": "scripts/build-catalog.mjs",
+  "summary": {
+    "presetCount": 12,
+    "mainShowcaseCount": 8,
+    "wavePatternCount": 8,
+    "glassPatternCount": 6,
+    "glassTypeCount": 4,
+    "exportResolutionPresetCount": 16
+  },
+  "defaults": {
+    "sharedGeometry": {
+      "angle": 0.462,
+      "fluteFreq": 3.92,
+      "curvature": 0.21,
+      "waveFreq": 2.1,
+      "driftSpeed": 0.14,
+      "aspectRatio": 3.55
+    },
+    "showcaseDriftRate": 0.42,
+    "glassSettings": {
+      "glassPattern": "c_curve",
+      "glassType": "reeded_convex",
+      "patternShape": 1,
+      "refraction": 1.6,
+      "ribCurve": 1.3,
+      "divisionStrength": 1.2,
+      "fluteCount": 12,
+      "angleDeg": 26.5,
+      "curvature": 0.21,
+      "highlightStrength": 1.15,
+      "waveWhite": 0.7,
+      "frost": 1
+    }
+  },
+  "presets": [
+    {
+      "id": "cyber_violet",
+      "name": "Cyber Violet",
+      "subtitle": "Electric Violet · Periwinkle · Ice Cyan",
+      "inMainShowcase": true,
+      "layout": "wide",
+      "moods": [
+        "futuristic",
+        "electric",
+        "luminous",
+        "cool"
+      ],
+      "recommendedFor": [
+        "AI / Developer tool landing page hero",
+        "SaaS product announcement banner",
+        "Tech keynote or pricing highlight card"
+      ],
+      "recommendedTextTone": "white-with-scrim",
+      "recommendedScrimCss": "linear-gradient(180deg, rgba(16, 14, 38, 0.34) 0%, rgba(16, 14, 38, 0.52) 100%)",
+      "fallbackCssGradient": "linear-gradient(125deg, #7B64FA 0%, #7D74FF 52%, #A6EEFF 100%)",
+      "palette": {
+        "colors": [
+          "#7B64FA",
+          "#7D74FF",
+          "#A6EEFF"
+        ],
+        "highlight": "#FAFEFF",
+        "rightReturnColor": "#7664FA",
+        "creviceTint": "#6B60DF"
+      },
+      "pattern": "silk_waves",
+      "glassPattern": "c_curve",
+      "glassType": "reeded_convex",
+      "recipe": {
+        "colorWave": {
+          "preset": "cyber_violet",
+          "pattern": "silk_waves",
+          "patternParams": {
+            "waveScale": 1,
+            "flowWarp": 1,
+            "waveContrast": 1,
+            "ribbonSweep": 1
+          },
+          "waveWhite": 0.7,
+          "speed": 1,
+          "colors": [
+            "#7B64FA",
+            "#7D74FF",
+            "#A6EEFF"
+          ],
+          "highlight": "#FAFEFF"
+        },
+        "glassOptics": {
+          "glassPattern": "c_curve",
+          "glassType": "reeded_convex",
+          "patternShape": 1,
+          "refraction": 1.6,
+          "ribCurve": 1.3,
+          "divisionStrength": 1.2,
+          "fluteCount": 12,
+          "angleDeg": 26.5,
+          "curvature": 0.21,
+          "highlightStrength": 1.15,
+          "frost": 1
+        }
+      }
+    },
+    {
+      "id": "rose_pearl",
+      "name": "Rose Pearl",
+      "subtitle": "Periwinkle · Rose Pink · Blush Lilac",
+      "inMainShowcase": true,
+      "layout": "tall",
+      "moods": [
+        "soft",
+        "editorial",
+        "beauty",
+        "warm-pastel"
+      ],
+      "recommendedFor": [
+        "Mobile app onboarding & welcome screen (9:16)",
+        "Consumer wellness, lifestyle, or beauty landing hero",
+        "Subscription paywall header background"
+      ],
+      "recommendedTextTone": "dark-ink",
+      "recommendedScrimCss": "linear-gradient(180deg, rgba(255, 250, 253, 0.24) 0%, rgba(255, 245, 251, 0.56) 100%)",
+      "fallbackCssGradient": "linear-gradient(125deg, #9A88FA 0%, #F46FA4 52%, #F6D2EC 100%)",
+      "palette": {
+        "colors": [
+          "#9A88FA",
+          "#F46FA4",
+          "#F6D2EC"
+        ],
+        "highlight": "#FFF9FC",
+        "rightReturnColor": "#F374A8",
+        "creviceTint": "#C872AC"
+      },
+      "pattern": "aurora_mesh",
+      "glassPattern": "s_curve",
+      "glassType": "soft_pillow",
+      "recipe": {
+        "colorWave": {
+          "preset": "rose_pearl",
+          "pattern": "aurora_mesh",
+          "patternParams": {
+            "blobSpread": 0.92,
+            "meshWarp": 1.3,
+            "orbitReach": 1.25,
+            "auroraMist": 1.25
+          },
+          "waveWhite": 0.8,
+          "speed": 1,
+          "colors": [
+            "#9A88FA",
+            "#F46FA4",
+            "#F6D2EC"
+          ],
+          "highlight": "#FFF9FC"
+        },
+        "glassOptics": {
+          "glassPattern": "s_curve",
+          "glassType": "soft_pillow",
+          "patternShape": 1.15,
+          "refraction": 1.75,
+          "ribCurve": 1.25,
+          "divisionStrength": 0.95,
+          "fluteCount": 10,
+          "angleDeg": 14,
+          "curvature": 0.24,
+          "highlightStrength": 1.1,
+          "frost": 1
+        }
+      }
+    },
+    {
+      "id": "solar_peach",
+      "name": "Solar Peach",
+      "subtitle": "Warm Gold · Coral · Apricot",
+      "inMainShowcase": true,
+      "layout": "square",
+      "moods": [
+        "energetic",
+        "sunlit",
+        "warm",
+        "radiant"
+      ],
+      "recommendedFor": [
+        "Creator / consumer app splash screen",
+        "High-conversion CTA banner or promo card",
+        "Summer / lifestyle campaign hero"
+      ],
+      "recommendedTextTone": "dark-ink",
+      "recommendedScrimCss": "linear-gradient(180deg, rgba(255, 251, 244, 0.22) 0%, rgba(255, 244, 232, 0.52) 100%)",
+      "fallbackCssGradient": "linear-gradient(125deg, #FAD04E 0%, #EA5B6A 52%, #FFD28A 100%)",
+      "palette": {
+        "colors": [
+          "#FAD04E",
+          "#EA5B6A",
+          "#FFD28A"
+        ],
+        "highlight": "#FFFDF8",
+        "rightReturnColor": "#F27F6C",
+        "creviceTint": "#D86A48"
+      },
+      "pattern": "radial_bloom",
+      "glassPattern": "concentric_ripples",
+      "glassType": "concave_fluted",
+      "recipe": {
+        "colorWave": {
+          "preset": "solar_peach",
+          "pattern": "radial_bloom",
+          "patternParams": {
+            "ringScale": 1.05,
+            "bloomWarp": 1.15,
+            "haloSpread": 1.1,
+            "coreGlow": 1.2
+          },
+          "waveWhite": 0.85,
+          "speed": 1,
+          "colors": [
+            "#FAD04E",
+            "#EA5B6A",
+            "#FFD28A"
+          ],
+          "highlight": "#FFFDF8"
+        },
+        "glassOptics": {
+          "glassPattern": "concentric_ripples",
+          "glassType": "concave_fluted",
+          "patternShape": 1,
+          "refraction": 1.9,
+          "ribCurve": 1.35,
+          "divisionStrength": 1.25,
+          "fluteCount": 11,
+          "angleDeg": 0,
+          "curvature": 0.14,
+          "highlightStrength": 1.3,
+          "frost": 0.75
+        }
+      }
+    },
+    {
+      "id": "mint_sky",
+      "name": "Mint Sky",
+      "subtitle": "Soft Mint · Cornflower · Pale Aqua",
+      "inMainShowcase": true,
+      "layout": "square",
+      "moods": [
+        "fresh",
+        "clean",
+        "calm",
+        "clinical-modern"
+      ],
+      "recommendedFor": [
+        "Health, climate, or fintech landing page hero",
+        "Mobile meditation / habit tracker screen",
+        "Light-mode bento feature card backdrop"
+      ],
+      "recommendedTextTone": "dark-ink",
+      "recommendedScrimCss": "linear-gradient(180deg, rgba(246, 255, 253, 0.24) 0%, rgba(236, 250, 255, 0.52) 100%)",
+      "fallbackCssGradient": "linear-gradient(125deg, #76E0B2 0%, #5A95F6 52%, #C4F7EA 100%)",
+      "palette": {
+        "colors": [
+          "#76E0B2",
+          "#5A95F6",
+          "#C4F7EA"
+        ],
+        "highlight": "#F7FFFD",
+        "rightReturnColor": "#5D97F6",
+        "creviceTint": "#62A0DC"
+      },
+      "pattern": "solar_caustics",
+      "glassPattern": "waffle_grid",
+      "glassType": "reeded_convex",
+      "recipe": {
+        "colorWave": {
+          "preset": "mint_sky",
+          "pattern": "solar_caustics",
+          "patternParams": {
+            "causticScale": 1.05,
+            "shimmerWarp": 1.1,
+            "webContrast": 1,
+            "filamentGlow": 1.05
+          },
+          "waveWhite": 0.68,
+          "speed": 1,
+          "colors": [
+            "#76E0B2",
+            "#5A95F6",
+            "#C4F7EA"
+          ],
+          "highlight": "#F7FFFD"
+        },
+        "glassOptics": {
+          "glassPattern": "waffle_grid",
+          "glassType": "reeded_convex",
+          "patternShape": 1.05,
+          "refraction": 1.85,
+          "ribCurve": 1.3,
+          "divisionStrength": 1.15,
+          "fluteCount": 10,
+          "angleDeg": 12,
+          "curvature": 0.12,
+          "highlightStrength": 1.2,
+          "frost": 0.75
+        }
+      }
+    },
+    {
+      "id": "sunset_orchid",
+      "name": "Sunset Orchid",
+      "subtitle": "Orchid · Tangerine Coral · Lavender Pink",
+      "inMainShowcase": true,
+      "layout": "tall",
+      "moods": [
+        "bold",
+        "prismatic",
+        "editorial",
+        "vibrant"
+      ],
+      "recommendedFor": [
+        "Creative studio or portfolio hero",
+        "Music / social mobile app profile & splash screen",
+        "High-impact event or launch poster"
+      ],
+      "recommendedTextTone": "white-with-scrim",
+      "recommendedScrimCss": "linear-gradient(180deg, rgba(36, 12, 42, 0.28) 0%, rgba(36, 12, 42, 0.50) 100%)",
+      "fallbackCssGradient": "linear-gradient(125deg, #D664F0 0%, #FF856E 52%, #FCD0E8 100%)",
+      "palette": {
+        "colors": [
+          "#D664F0",
+          "#FF856E",
+          "#FCD0E8"
+        ],
+        "highlight": "#FFF9FB",
+        "rightReturnColor": "#F476A0",
+        "creviceTint": "#C86BA6"
+      },
+      "pattern": "liquid_marble",
+      "glassPattern": "chevron",
+      "glassType": "faceted_prism",
+      "recipe": {
+        "colorWave": {
+          "preset": "sunset_orchid",
+          "pattern": "liquid_marble",
+          "patternParams": {
+            "marbleScale": 0.95,
+            "swirlWarp": 1.25,
+            "foldDensity": 1.1,
+            "veinGlow": 1.05
+          },
+          "waveWhite": 0.66,
+          "speed": 1,
+          "colors": [
+            "#D664F0",
+            "#FF856E",
+            "#FCD0E8"
+          ],
+          "highlight": "#FFF9FB"
+        },
+        "glassOptics": {
+          "glassPattern": "chevron",
+          "glassType": "faceted_prism",
+          "patternShape": 1,
+          "refraction": 2.15,
+          "ribCurve": 1.5,
+          "divisionStrength": 1.3,
+          "fluteCount": 11,
+          "angleDeg": 0,
+          "curvature": 0.28,
+          "highlightStrength": 1.35,
+          "frost": 0.5
+        }
+      }
+    },
+    {
+      "id": "cobalt_glacier",
+      "name": "Cobalt Glacier",
+      "subtitle": "Deep Cobalt · Cerulean · Frost Blue",
+      "inMainShowcase": true,
+      "layout": "wide",
+      "moods": [
+        "architectural",
+        "enterprise",
+        "crisp",
+        "trustworthy"
+      ],
+      "recommendedFor": [
+        "B2B SaaS / cloud infrastructure landing hero",
+        "Fintech card showcase or security banner",
+        "Clean horizontal header strip (3:1 / 16:9)"
+      ],
+      "recommendedTextTone": "white-with-scrim",
+      "recommendedScrimCss": "linear-gradient(180deg, rgba(10, 22, 54, 0.34) 0%, rgba(10, 22, 54, 0.56) 100%)",
+      "fallbackCssGradient": "linear-gradient(125deg, #4C74F8 0%, #38B2F6 52%, #B8ECFF 100%)",
+      "palette": {
+        "colors": [
+          "#4C74F8",
+          "#38B2F6",
+          "#B8ECFF"
+        ],
+        "highlight": "#F7FCFF",
+        "rightReturnColor": "#5684FA",
+        "creviceTint": "#4B6CD4"
+      },
+      "pattern": "chromatic_dunes",
+      "glassPattern": "straight",
+      "glassType": "concave_fluted",
+      "recipe": {
+        "colorWave": {
+          "preset": "cobalt_glacier",
+          "pattern": "chromatic_dunes",
+          "patternParams": {
+            "duneHeight": 1.35,
+            "horizonCurve": 1.15,
+            "layerSoftness": 0.6,
+            "ridgeGlow": 1.25
+          },
+          "waveWhite": 0.85,
+          "speed": 1,
+          "colors": [
+            "#4C74F8",
+            "#38B2F6",
+            "#B8ECFF"
+          ],
+          "highlight": "#F7FCFF"
+        },
+        "glassOptics": {
+          "glassPattern": "straight",
+          "glassType": "concave_fluted",
+          "patternShape": 1,
+          "refraction": 1.7,
+          "ribCurve": 1.35,
+          "divisionStrength": 1.35,
+          "fluteCount": 16,
+          "angleDeg": 18,
+          "curvature": 0,
+          "highlightStrength": 1.25,
+          "frost": 0.75
+        }
+      }
+    },
+    {
+      "id": "matcha_lime",
+      "name": "Matcha Lime",
+      "subtitle": "Chartreuse · Pistachio · Lemon Cream",
+      "inMainShowcase": true,
+      "layout": "square",
+      "moods": [
+        "organic",
+        "playful",
+        "botanical",
+        "fresh"
+      ],
+      "recommendedFor": [
+        "Food, sustainability, or wellness mobile onboarding",
+        "Modern consumer brand bento grid accent",
+        "Gen-Z social / fintech playful card background"
+      ],
+      "recommendedTextTone": "dark-ink",
+      "recommendedScrimCss": "linear-gradient(180deg, rgba(248, 255, 240, 0.25) 0%, rgba(240, 252, 232, 0.55) 100%)",
+      "fallbackCssGradient": "linear-gradient(125deg, #AEE65E 0%, #5CD69C 52%, #EBF8B8 100%)",
+      "palette": {
+        "colors": [
+          "#AEE65E",
+          "#5CD69C",
+          "#EBF8B8"
+        ],
+        "highlight": "#FCFFF5",
+        "rightReturnColor": "#76DF8A",
+        "creviceTint": "#68B87C"
+      },
+      "pattern": "spiral_vortex",
+      "glassPattern": "c_curve",
+      "glassType": "soft_pillow",
+      "recipe": {
+        "colorWave": {
+          "preset": "matcha_lime",
+          "pattern": "spiral_vortex",
+          "patternParams": {
+            "spiralArms": 3,
+            "twistDepth": 1.15,
+            "vortexWarp": 0.9,
+            "coreGlow": 1
+          },
+          "waveWhite": 0.64,
+          "speed": 1,
+          "colors": [
+            "#AEE65E",
+            "#5CD69C",
+            "#EBF8B8"
+          ],
+          "highlight": "#FCFFF5"
+        },
+        "glassOptics": {
+          "glassPattern": "c_curve",
+          "glassType": "soft_pillow",
+          "patternShape": 1.1,
+          "refraction": 1.65,
+          "ribCurve": 1.2,
+          "divisionStrength": 0.9,
+          "fluteCount": 10,
+          "angleDeg": -22,
+          "curvature": 0.24,
+          "highlightStrength": 1.1,
+          "frost": 1.1
+        }
+      }
+    },
+    {
+      "id": "lagoon_iris",
+      "name": "Lagoon Iris",
+      "subtitle": "Turquoise · Soft Indigo · Seafoam",
+      "inMainShowcase": true,
+      "layout": "square",
+      "moods": [
+        "crystalline",
+        "modern",
+        "iridescent",
+        "sharp"
+      ],
+      "recommendedFor": [
+        "Design tool or spatial UI landing page",
+        "Fintech / crypto virtual card shimmer backdrop",
+        "Interactive pricing tier spotlight card"
+      ],
+      "recommendedTextTone": "white-with-scrim",
+      "recommendedScrimCss": "linear-gradient(180deg, rgba(12, 24, 48, 0.30) 0%, rgba(12, 24, 48, 0.50) 100%)",
+      "fallbackCssGradient": "linear-gradient(125deg, #42D4DA 0%, #7B7EF8 52%, #BEF6F8 100%)",
+      "palette": {
+        "colors": [
+          "#42D4DA",
+          "#7B7EF8",
+          "#BEF6F8"
+        ],
+        "highlight": "#F7FEFF",
+        "rightReturnColor": "#6694FA",
+        "creviceTint": "#558AC8"
+      },
+      "pattern": "prismatic_stripes",
+      "glassPattern": "chevron",
+      "glassType": "faceted_prism",
+      "recipe": {
+        "colorWave": {
+          "preset": "lagoon_iris",
+          "pattern": "prismatic_stripes",
+          "patternParams": {
+            "stripeScale": 1.05,
+            "waveWiggle": 1,
+            "stripeAngle": -34,
+            "bandContrast": 1.15
+          },
+          "waveWhite": 0.65,
+          "speed": 1,
+          "colors": [
+            "#42D4DA",
+            "#7B7EF8",
+            "#BEF6F8"
+          ],
+          "highlight": "#F7FEFF"
+        },
+        "glassOptics": {
+          "glassPattern": "chevron",
+          "glassType": "faceted_prism",
+          "patternShape": 1,
+          "refraction": 2.05,
+          "ribCurve": 1.45,
+          "divisionStrength": 1.3,
+          "fluteCount": 12,
+          "angleDeg": 8,
+          "curvature": 0.24,
+          "highlightStrength": 1.3,
+          "frost": 0.45
+        }
+      }
+    },
+    {
+      "id": "amber_velvet",
+      "name": "Amber Velvet",
+      "subtitle": "Honey Amber · Terracotta Rose · Champagne",
+      "inMainShowcase": false,
+      "layout": "half",
+      "moods": [
+        "luxurious",
+        "warm",
+        "editorial",
+        "crafted"
+      ],
+      "recommendedFor": [
+        "Hospitality, audio, or luxury e-commerce hero",
+        "Warm mobile membership / VIP pass card",
+        "Editorial newsletter or magazine header"
+      ],
+      "recommendedTextTone": "white-with-scrim",
+      "recommendedScrimCss": "linear-gradient(180deg, rgba(44, 18, 12, 0.28) 0%, rgba(44, 18, 12, 0.48) 100%)",
+      "fallbackCssGradient": "linear-gradient(125deg, #E89A3C 0%, #E56B6F 52%, #F7CFA0 100%)",
+      "palette": {
+        "colors": [
+          "#E89A3C",
+          "#E56B6F",
+          "#F7CFA0"
+        ],
+        "highlight": "#FFFBF4",
+        "rightReturnColor": "#E87B64",
+        "creviceTint": "#B96448"
+      },
+      "pattern": "liquid_marble",
+      "glassPattern": "s_curve",
+      "glassType": "reeded_convex",
+      "recipe": {
+        "colorWave": {
+          "preset": "amber_velvet",
+          "pattern": "liquid_marble",
+          "patternParams": {
+            "marbleScale": 0.85,
+            "swirlWarp": 1.15,
+            "foldDensity": 1.05,
+            "veinGlow": 1.1
+          },
+          "waveWhite": 0.7,
+          "speed": 1,
+          "colors": [
+            "#E89A3C",
+            "#E56B6F",
+            "#F7CFA0"
+          ],
+          "highlight": "#FFFBF4"
+        },
+        "glassOptics": {
+          "glassPattern": "s_curve",
+          "glassType": "reeded_convex",
+          "patternShape": 1,
+          "refraction": 1.85,
+          "ribCurve": 1.4,
+          "divisionStrength": 1.25,
+          "fluteCount": 13,
+          "angleDeg": 20,
+          "curvature": 0.2,
+          "highlightStrength": 1.2,
+          "frost": 0.85
+        }
+      }
+    },
+    {
+      "id": "arctic_prism",
+      "name": "Arctic Prism",
+      "subtitle": "Glacier Blue · Ice Cyan · Opal Silver",
+      "inMainShowcase": false,
+      "layout": "half",
+      "moods": [
+        "minimal",
+        "icy",
+        "crystalline",
+        "air"
+      ],
+      "recommendedFor": [
+        "Ultra-clean light-mode SaaS hero section",
+        "Hardware / spatial computing showcase backdrop",
+        "Minimalist iOS-style onboarding screen"
+      ],
+      "recommendedTextTone": "dark-ink",
+      "recommendedScrimCss": "linear-gradient(180deg, rgba(245, 250, 255, 0.26) 0%, rgba(235, 244, 255, 0.54) 100%)",
+      "fallbackCssGradient": "linear-gradient(125deg, #6D8EF6 0%, #7CD8F8 52%, #DCE7FF 100%)",
+      "palette": {
+        "colors": [
+          "#6D8EF6",
+          "#7CD8F8",
+          "#DCE7FF"
+        ],
+        "highlight": "#FAFDFE",
+        "rightReturnColor": "#76A4F8",
+        "creviceTint": "#5B7AC4"
+      },
+      "pattern": "prismatic_stripes",
+      "glassPattern": "waffle_grid",
+      "glassType": "faceted_prism",
+      "recipe": {
+        "colorWave": {
+          "preset": "arctic_prism",
+          "pattern": "prismatic_stripes",
+          "patternParams": {
+            "stripeScale": 1.1,
+            "waveWiggle": 0.9,
+            "stripeAngle": 28,
+            "bandContrast": 1.2
+          },
+          "waveWhite": 0.72,
+          "speed": 1,
+          "colors": [
+            "#6D8EF6",
+            "#7CD8F8",
+            "#DCE7FF"
+          ],
+          "highlight": "#FAFDFE"
+        },
+        "glassOptics": {
+          "glassPattern": "waffle_grid",
+          "glassType": "faceted_prism",
+          "patternShape": 1,
+          "refraction": 2.1,
+          "ribCurve": 1.5,
+          "divisionStrength": 1.35,
+          "fluteCount": 11,
+          "angleDeg": -10,
+          "curvature": 0.1,
+          "highlightStrength": 1.35,
+          "frost": 0.4
+        }
+      }
+    },
+    {
+      "id": "nocturne_lilac",
+      "name": "Nocturne Lilac",
+      "subtitle": "Deep Iris · Dusty Lilac · Opal Mist",
+      "inMainShowcase": false,
+      "layout": "square",
+      "moods": [
+        "dreamy",
+        "atmospheric",
+        "calm",
+        "premium"
+      ],
+      "recommendedFor": [
+        "Sleep, focus, or AI companion mobile app screen",
+        "Dark-accented hero section with frosted cards",
+        "Ambient paywall or modal backdrop"
+      ],
+      "recommendedTextTone": "white-with-scrim",
+      "recommendedScrimCss": "linear-gradient(180deg, rgba(18, 14, 44, 0.34) 0%, rgba(18, 14, 44, 0.54) 100%)",
+      "fallbackCssGradient": "linear-gradient(125deg, #5E5CE6 0%, #B57BF4 52%, #DFD3FF 100%)",
+      "palette": {
+        "colors": [
+          "#5E5CE6",
+          "#B57BF4",
+          "#DFD3FF"
+        ],
+        "highlight": "#FBF9FF",
+        "rightReturnColor": "#7B6AE8",
+        "creviceTint": "#564CB8"
+      },
+      "pattern": "solar_caustics",
+      "glassPattern": "concentric_ripples",
+      "glassType": "soft_pillow",
+      "recipe": {
+        "colorWave": {
+          "preset": "nocturne_lilac",
+          "pattern": "solar_caustics",
+          "patternParams": {
+            "causticScale": 0.95,
+            "shimmerWarp": 1.05,
+            "webContrast": 1.15,
+            "filamentGlow": 1.15
+          },
+          "waveWhite": 0.75,
+          "speed": 1,
+          "colors": [
+            "#5E5CE6",
+            "#B57BF4",
+            "#DFD3FF"
+          ],
+          "highlight": "#FBF9FF"
+        },
+        "glassOptics": {
+          "glassPattern": "concentric_ripples",
+          "glassType": "soft_pillow",
+          "patternShape": 1,
+          "refraction": 1.8,
+          "ribCurve": 1.25,
+          "divisionStrength": 0.95,
+          "fluteCount": 11,
+          "angleDeg": 0,
+          "curvature": 0.16,
+          "highlightStrength": 1.2,
+          "frost": 1.05
+        }
+      }
+    },
+    {
+      "id": "coral_mirage",
+      "name": "Coral Mirage",
+      "subtitle": "Flamingo Coral · Soft Tangerine · Lavender Sky",
+      "inMainShowcase": false,
+      "layout": "wide",
+      "moods": [
+        "expressive",
+        "sunset",
+        "friendly",
+        "kinetic"
+      ],
+      "recommendedFor": [
+        "Consumer social or travel app hero banner",
+        "Feature launch card or mobile story background",
+        "Warm upbeat onboarding carousel"
+      ],
+      "recommendedTextTone": "dark-ink",
+      "recommendedScrimCss": "linear-gradient(180deg, rgba(255, 248, 248, 0.22) 0%, rgba(255, 240, 244, 0.50) 100%)",
+      "fallbackCssGradient": "linear-gradient(125deg, #FA6E79 0%, #FFB07C 52%, #D7C4FF 100%)",
+      "palette": {
+        "colors": [
+          "#FA6E79",
+          "#FFB07C",
+          "#D7C4FF"
+        ],
+        "highlight": "#FFF9FA",
+        "rightReturnColor": "#F58594",
+        "creviceTint": "#C96678"
+      },
+      "pattern": "aurora_mesh",
+      "glassPattern": "straight",
+      "glassType": "reeded_convex",
+      "recipe": {
+        "colorWave": {
+          "preset": "coral_mirage",
+          "pattern": "aurora_mesh",
+          "patternParams": {
+            "blobSpread": 0.92,
+            "meshWarp": 1.3,
+            "orbitReach": 1.25,
+            "auroraMist": 1.25
+          },
+          "waveWhite": 0.82,
+          "speed": 1,
+          "colors": [
+            "#FA6E79",
+            "#FFB07C",
+            "#D7C4FF"
+          ],
+          "highlight": "#FFF9FA"
+        },
+        "glassOptics": {
+          "glassPattern": "straight",
+          "glassType": "reeded_convex",
+          "patternShape": 1,
+          "refraction": 1.75,
+          "ribCurve": 1.35,
+          "divisionStrength": 1.2,
+          "fluteCount": 15,
+          "angleDeg": -24,
+          "curvature": 0,
+          "highlightStrength": 1.2,
+          "frost": 0.85
+        }
+      }
+    }
+  ],
+  "wavePatterns": [
+    {
+      "id": "silk_waves",
+      "index": 0,
+      "name": "Silk Waves",
+      "description": "Domain-warped diagonal pastel silk waves and flowing studio ribbons",
+      "params": [
+        {
+          "key": "waveScale",
+          "label": "Wave Scale",
+          "min": 0.35,
+          "max": 2.2,
+          "step": 0.05,
+          "defaultValue": 1,
+          "unit": "multiplier"
+        },
+        {
+          "key": "flowWarp",
+          "label": "Flow Warp",
+          "min": 0,
+          "max": 2.2,
+          "step": 0.05,
+          "defaultValue": 1,
+          "unit": "multiplier"
+        },
+        {
+          "key": "waveContrast",
+          "label": "Wave Contrast",
+          "min": 0.2,
+          "max": 2,
+          "step": 0.05,
+          "defaultValue": 1,
+          "unit": "multiplier"
+        },
+        {
+          "key": "ribbonSweep",
+          "label": "Ribbon Sweep",
+          "min": 0,
+          "max": 2.2,
+          "step": 0.05,
+          "defaultValue": 1,
+          "unit": "multiplier"
+        }
+      ]
+    },
+    {
+      "id": "aurora_mesh",
+      "index": 1,
+      "name": "Aurora Mesh",
+      "description": "Drifting multi-node organic radial mesh lobes",
+      "params": [
+        {
+          "key": "blobSpread",
+          "label": "Blob Spread",
+          "min": 0.4,
+          "max": 2.2,
+          "step": 0.05,
+          "defaultValue": 1,
+          "unit": "multiplier"
+        },
+        {
+          "key": "meshWarp",
+          "label": "Mesh Warp",
+          "min": 0,
+          "max": 2.5,
+          "step": 0.05,
+          "defaultValue": 1,
+          "unit": "multiplier"
+        },
+        {
+          "key": "orbitReach",
+          "label": "Orbit Reach",
+          "min": 0.2,
+          "max": 2,
+          "step": 0.05,
+          "defaultValue": 1,
+          "unit": "multiplier"
+        },
+        {
+          "key": "auroraMist",
+          "label": "Aurora Mist",
+          "min": 0,
+          "max": 2,
+          "step": 0.05,
+          "defaultValue": 1,
+          "unit": "multiplier"
+        }
+      ]
+    },
+    {
+      "id": "liquid_marble",
+      "index": 2,
+      "name": "Liquid Marble",
+      "description": "Swirling multi-octave marbled fluid color folds and veins",
+      "params": [
+        {
+          "key": "marbleScale",
+          "label": "Marble Scale",
+          "min": 0.35,
+          "max": 2.5,
+          "step": 0.05,
+          "defaultValue": 1,
+          "unit": "multiplier"
+        },
+        {
+          "key": "swirlWarp",
+          "label": "Swirl Warp",
+          "min": 0,
+          "max": 2.2,
+          "step": 0.05,
+          "defaultValue": 1,
+          "unit": "multiplier"
+        },
+        {
+          "key": "foldDensity",
+          "label": "Fold Density",
+          "min": 0.3,
+          "max": 2.2,
+          "step": 0.05,
+          "defaultValue": 1,
+          "unit": "multiplier"
+        },
+        {
+          "key": "veinGlow",
+          "label": "Vein Glow",
+          "min": 0,
+          "max": 2,
+          "step": 0.05,
+          "defaultValue": 1,
+          "unit": "multiplier"
+        }
+      ]
+    },
+    {
+      "id": "prismatic_stripes",
+      "index": 3,
+      "name": "Prismatic Stripes",
+      "description": "Counter-angled undulating chromatic gradient bands",
+      "params": [
+        {
+          "key": "stripeScale",
+          "label": "Stripe Scale",
+          "min": 0.35,
+          "max": 2.5,
+          "step": 0.05,
+          "defaultValue": 1,
+          "unit": "multiplier"
+        },
+        {
+          "key": "waveWiggle",
+          "label": "Wave Wiggle",
+          "min": 0,
+          "max": 2.5,
+          "step": 0.05,
+          "defaultValue": 1,
+          "unit": "multiplier"
+        },
+        {
+          "key": "stripeAngle",
+          "label": "Stripe Angle",
+          "min": -90,
+          "max": 90,
+          "step": 1,
+          "defaultValue": -32,
+          "unit": "degrees"
+        },
+        {
+          "key": "bandContrast",
+          "label": "Band Contrast",
+          "min": 0.2,
+          "max": 2,
+          "step": 0.05,
+          "defaultValue": 1,
+          "unit": "multiplier"
+        }
+      ]
+    },
+    {
+      "id": "radial_bloom",
+      "index": 4,
+      "name": "Radial Bloom",
+      "description": "Dual orbiting sunlit halos and expanding concentric rings",
+      "params": [
+        {
+          "key": "ringScale",
+          "label": "Ring Scale",
+          "min": 0.3,
+          "max": 2.2,
+          "step": 0.05,
+          "defaultValue": 0.85,
+          "unit": "multiplier"
+        },
+        {
+          "key": "bloomWarp",
+          "label": "Bloom Warp",
+          "min": 0,
+          "max": 2.5,
+          "step": 0.05,
+          "defaultValue": 1,
+          "unit": "multiplier"
+        },
+        {
+          "key": "haloSpread",
+          "label": "Halo Spread",
+          "min": 0,
+          "max": 1.8,
+          "step": 0.05,
+          "defaultValue": 1,
+          "unit": "multiplier"
+        },
+        {
+          "key": "coreGlow",
+          "label": "Core Glow",
+          "min": 0,
+          "max": 2,
+          "step": 0.05,
+          "defaultValue": 1,
+          "unit": "multiplier"
+        }
+      ]
+    },
+    {
+      "id": "solar_caustics",
+      "index": 5,
+      "name": "Solar Caustics",
+      "description": "Shimmering sunlit water-caustic light webs over pastel tides",
+      "params": [
+        {
+          "key": "causticScale",
+          "label": "Caustic Scale",
+          "min": 0.4,
+          "max": 2.2,
+          "step": 0.05,
+          "defaultValue": 1,
+          "unit": "multiplier"
+        },
+        {
+          "key": "shimmerWarp",
+          "label": "Shimmer Warp",
+          "min": 0,
+          "max": 2.2,
+          "step": 0.05,
+          "defaultValue": 1,
+          "unit": "multiplier"
+        },
+        {
+          "key": "webContrast",
+          "label": "Web Contrast",
+          "min": 0.2,
+          "max": 2,
+          "step": 0.05,
+          "defaultValue": 1,
+          "unit": "multiplier"
+        },
+        {
+          "key": "filamentGlow",
+          "label": "Filament Glow",
+          "min": 0,
+          "max": 2,
+          "step": 0.05,
+          "defaultValue": 1,
+          "unit": "multiplier"
+        }
+      ]
+    },
+    {
+      "id": "spiral_vortex",
+      "index": 6,
+      "name": "Spiral Vortex",
+      "description": "Hypnotic drifting logarithmic pastel ribbon pinwheel",
+      "params": [
+        {
+          "key": "spiralArms",
+          "label": "Spiral Arms",
+          "min": 1,
+          "max": 8,
+          "step": 1,
+          "defaultValue": 3,
+          "unit": "count",
+          "countSuffix": "arms"
+        },
+        {
+          "key": "twistDepth",
+          "label": "Twist Depth",
+          "min": 0,
+          "max": 2.5,
+          "step": 0.05,
+          "defaultValue": 1.1,
+          "unit": "multiplier"
+        },
+        {
+          "key": "vortexWarp",
+          "label": "Vortex Warp",
+          "min": 0,
+          "max": 2.2,
+          "step": 0.05,
+          "defaultValue": 0.85,
+          "unit": "multiplier"
+        },
+        {
+          "key": "coreGlow",
+          "label": "Core Glow",
+          "min": 0,
+          "max": 2,
+          "step": 0.05,
+          "defaultValue": 1,
+          "unit": "multiplier"
+        }
+      ]
+    },
+    {
+      "id": "chromatic_dunes",
+      "index": 7,
+      "name": "Chromatic Dunes",
+      "description": "Parallax-layered translucent silk horizon strata",
+      "params": [
+        {
+          "key": "duneHeight",
+          "label": "Dune Height",
+          "min": 0.2,
+          "max": 2.2,
+          "step": 0.05,
+          "defaultValue": 1,
+          "unit": "multiplier"
+        },
+        {
+          "key": "horizonCurve",
+          "label": "Horizon Curve",
+          "min": 0.35,
+          "max": 2.2,
+          "step": 0.05,
+          "defaultValue": 1,
+          "unit": "multiplier"
+        },
+        {
+          "key": "layerSoftness",
+          "label": "Layer Softness",
+          "min": 0.1,
+          "max": 2,
+          "step": 0.05,
+          "defaultValue": 0.75,
+          "unit": "multiplier"
+        },
+        {
+          "key": "ridgeGlow",
+          "label": "Ridge Glow",
+          "min": 0,
+          "max": 2,
+          "step": 0.05,
+          "defaultValue": 1,
+          "unit": "multiplier"
+        }
+      ]
+    }
+  ],
+  "glassPatterns": [
+    {
+      "id": "c_curve",
+      "index": 0,
+      "name": "C-Curve",
+      "description": "Concave arched architectural splines",
+      "uiMeta": {
+        "bendLabel": "Sweep Bend",
+        "bendDisabled": false,
+        "shapeLabel": "Bow Balance",
+        "shapeDisabled": false
+      }
+    },
+    {
+      "id": "s_curve",
+      "index": 1,
+      "name": "S-Curve",
+      "description": "Sinuous serpentine S-wave flutes",
+      "uiMeta": {
+        "bendLabel": "S-Wave Amp",
+        "bendDisabled": false,
+        "shapeLabel": "S-Cycles",
+        "shapeDisabled": false
+      }
+    },
+    {
+      "id": "straight",
+      "index": 2,
+      "name": "Straight",
+      "description": "Crisp geometric parallel flutes",
+      "uiMeta": {
+        "bendLabel": "Sweep Bend",
+        "bendDisabled": true,
+        "shapeLabel": "Pattern Shape",
+        "shapeDisabled": true
+      }
+    },
+    {
+      "id": "chevron",
+      "index": 3,
+      "name": "Chevron",
+      "description": "Bold herringbone V-angled flutes",
+      "uiMeta": {
+        "bendLabel": "Chevron Fold",
+        "bendDisabled": false,
+        "shapeLabel": "Apex Shift",
+        "shapeDisabled": false
+      }
+    },
+    {
+      "id": "waffle_grid",
+      "index": 4,
+      "name": "Waffle Grid",
+      "description": "Intersecting orthogonal cross-ribbed glass blocks",
+      "uiMeta": {
+        "bendLabel": "Grid Bow",
+        "bendDisabled": false,
+        "shapeLabel": "Cross Ratio",
+        "shapeDisabled": false
+      }
+    },
+    {
+      "id": "concentric_ripples",
+      "index": 5,
+      "name": "Concentric",
+      "description": "Architectural bullseye Fresnel glass rings",
+      "uiMeta": {
+        "bendLabel": "Ring Oval",
+        "bendDisabled": false,
+        "shapeLabel": "Center Shift",
+        "shapeDisabled": false
+      }
+    }
+  ],
+  "glassTypes": [
+    {
+      "id": "reeded_convex",
+      "index": 0,
+      "name": "Reeded Convex",
+      "description": "Rounded cylindrical shingled glass rods"
+    },
+    {
+      "id": "concave_fluted",
+      "index": 1,
+      "name": "Concave Fluted",
+      "description": "Inverted carved hollow channels with crisp outer ridges"
+    },
+    {
+      "id": "faceted_prism",
+      "index": 2,
+      "name": "Faceted Prism",
+      "description": "Sharp geometric triangular crystal planes"
+    },
+    {
+      "id": "soft_pillow",
+      "index": 3,
+      "name": "Soft Pillow",
+      "description": "Continuous sinusoidal wave-glass ripples"
+    }
+  ],
+  "exportResolutionPresets": [
+    {
+      "id": "hd_720p",
+      "label": "720p HD",
+      "sublabel": "1280×720 · 16:9",
+      "category": "landscape",
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "id": "fhd_1080p",
+      "label": "1080p Full HD",
+      "sublabel": "1920×1080 · 16:9",
+      "category": "landscape",
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "id": "qhd_1440p",
+      "label": "1440p QHD",
+      "sublabel": "2560×1440 · 16:9",
+      "category": "landscape",
+      "width": 2560,
+      "height": 1440
+    },
+    {
+      "id": "uhd_4k",
+      "label": "4K UHD",
+      "sublabel": "3840×2160 · 16:9",
+      "category": "landscape",
+      "width": 3840,
+      "height": 2160
+    },
+    {
+      "id": "vert_720p",
+      "label": "Vertical HD",
+      "sublabel": "720×1280 · 9:16",
+      "category": "vertical",
+      "width": 720,
+      "height": 1280
+    },
+    {
+      "id": "vert_1080p",
+      "label": "Reels / TikTok",
+      "sublabel": "1080×1920 · 9:16",
+      "category": "vertical",
+      "width": 1080,
+      "height": 1920
+    },
+    {
+      "id": "vert_1440p",
+      "label": "Mobile QHD",
+      "sublabel": "1440×2560 · 9:16",
+      "category": "vertical",
+      "width": 1440,
+      "height": 2560
+    },
+    {
+      "id": "vert_4k",
+      "label": "4K Vertical",
+      "sublabel": "2160×3840 · 9:16",
+      "category": "vertical",
+      "width": 2160,
+      "height": 3840
+    },
+    {
+      "id": "square_1080",
+      "label": "Square 1:1",
+      "sublabel": "1080×1080 · 1:1",
+      "category": "social",
+      "width": 1080,
+      "height": 1080
+    },
+    {
+      "id": "ig_portrait",
+      "label": "Portrait 4:5",
+      "sublabel": "1080×1350 · 4:5",
+      "category": "social",
+      "width": 1080,
+      "height": 1350
+    },
+    {
+      "id": "classic_4_3",
+      "label": "Classic 4:3",
+      "sublabel": "1440×1080 · 4:3",
+      "category": "social",
+      "width": 1440,
+      "height": 1080
+    },
+    {
+      "id": "og_card",
+      "label": "Social / OG Card",
+      "sublabel": "1200×630 · 1.9:1",
+      "category": "social",
+      "width": 1200,
+      "height": 630
+    },
+    {
+      "id": "hero_banner",
+      "label": "Hero Banner",
+      "sublabel": "1920×540 · 3.55:1",
+      "category": "ultrawide",
+      "width": 1920,
+      "height": 540
+    },
+    {
+      "id": "x_header",
+      "label": "Header 3:1",
+      "sublabel": "1500×500 · 3:1",
+      "category": "ultrawide",
+      "width": 1500,
+      "height": 500
+    },
+    {
+      "id": "ultrawide_21_9",
+      "label": "Ultrawide 21:9",
+      "sublabel": "2560×1080 · 21:9",
+      "category": "ultrawide",
+      "width": 2560,
+      "height": 1080
+    },
+    {
+      "id": "uwqhd",
+      "label": "UWQHD",
+      "sublabel": "3440×1440 · 21:9",
+      "category": "ultrawide",
+      "width": 3440,
+      "height": 1440
+    }
+  ],
+  "exportQualityPresets": {
+    "standard": {
+      "label": "Standard",
+      "bitrate": 8000000,
+      "hint": "8 Mbps"
+    },
+    "high": {
+      "label": "High",
+      "bitrate": 18000000,
+      "hint": "18 Mbps"
+    },
+    "master": {
+      "label": "Master",
+      "bitrate": 35000000,
+      "hint": "35 Mbps"
+    }
+  }
+}

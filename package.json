@@ -9,6 +9,8 @@
     "preview": "vite preview",
     "test": "tsx --test src/bannerMath.test.ts",
     "lint": "tsc --noEmit",
+    "catalog": "bun scripts/build-catalog.mjs",
+    "render-asset": "node scripts/render-asset.mjs",
     "clean": "rm -rf dist"
   },
   "dependencies": {
@@ -19,6 +21,7 @@
   "devDependencies": {
     "@types/node": "^22.14.0",
     "@types/three": "^0.187.0",
+    "playwright-core": "^1.65.2",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.1"
