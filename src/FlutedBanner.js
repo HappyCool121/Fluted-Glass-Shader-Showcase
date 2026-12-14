@@ -127,6 +127,14 @@ class SharedFlutedEngine {
       u_waveWhite: { value: DEFAULT_GLASS_SETTINGS.waveWhite },
       u_pattern: { value: 0 },
       u_patternParams: { value: new THREE.Vector4(1, 1, 1, 1) },
+      u_patternNext: { value: -1.0 },
+      u_patternParamsNext: { value: new THREE.Vector4(1, 1, 1, 1) },
+      u_patternBlend: { value: 0.0 },
+      u_mediaTex: { value: null },
+      u_mediaBlend: { value: 0.0 },
+      u_mediaReady: { value: 0.0 },
+      u_mediaAspect: { value: 16 / 9 },
+      u_mediaFitMode: { value: 0.0 },
       u_palette: { value: initialPalette },
       u_paletteCount: { value: 3 },
       u_sizePx: { value: new THREE.Vector2(800, 260) },
@@ -440,6 +448,24 @@ class SharedFlutedEngine {
       banner.patternParams[2],
       banner.patternParams[3],
     );
+    u.u_patternNext.value =
+      Number.isFinite(banner.patternNextIndex) && banner.patternNextIndex >= 0
+        ? banner.patternNextIndex
+        : -1.0;
+    u.u_patternParamsNext.value.set(
+      banner.patternParamsNext[0],
+      banner.patternParamsNext[1],
+      banner.patternParamsNext[2],
+      banner.patternParamsNext[3],
+    );
+    u.u_patternBlend.value =
+      u.u_patternNext.value >= 0 ? Math.max(0, Math.min(1, banner.patternBlend || 0)) : 0.0;
+    const blendMedia = Boolean(banner.mediaTexture && banner.mediaBlend > 0.001);
+    u.u_mediaTex.value = blendMedia ? banner.mediaTexture : null;
+    u.u_mediaReady.value = blendMedia ? 1.0 : 0.0;
+    u.u_mediaBlend.value = blendMedia ? Math.max(0, Math.min(1, banner.mediaBlend)) : 0.0;
+    u.u_mediaAspect.value = banner.mediaAspect || 16 / 9;
+    u.u_mediaFitMode.value = banner.mediaFitMode === 'contain' ? 1.0 : 0.0;
     u.u_sizePx.value.set(sizeW, sizeH);
     u.u_cornerRadiusPx.value = cornerRadiusPx;
     u.u_loopMode.value = 0.0;
@@ -602,6 +628,9 @@ export class FlutedBanner {
 
     this.patternIndex = 0;
     this.patternParams = [1, 1, 1, 1];
+    this.patternNextIndex = -1;
+    this.patternParamsNext = [1, 1, 1, 1];
+    this.patternBlend = 0;
     this.glassSettings = clampGlassSettings(themeConfig.glassSettings || DEFAULT_GLASS_SETTINGS);
     this.glassEnabled = true;
     this.cardLens = false;
@@ -610,6 +639,7 @@ export class FlutedBanner {
 
     this.backdropSource = 'procedural'; // 'procedural' | 'media'
     this.mediaTexture = null;
+    this.mediaBlend = 0;
     this.mediaAspect = 16 / 9;
     this.mediaFitMode = 'cover'; // 'cover' | 'contain'
     this.mediaNeutralGlass = true;

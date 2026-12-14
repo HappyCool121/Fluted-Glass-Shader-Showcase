@@ -9,6 +9,8 @@ import type {
   GlassPatternUiMeta,
   GlassSettings,
   GlassTypeId,
+  InterpolatedPalette,
+  PaletteInput,
   PatternControlDef,
   PatternId,
   PatternParamTuple,
@@ -26,6 +28,8 @@ export type {
   GlassPatternUiMeta,
   GlassSettings,
   GlassTypeId,
+  InterpolatedPalette,
+  PaletteInput,
   PatternControlDef,
   PatternId,
   PatternParamTuple,
@@ -131,6 +135,64 @@ export interface FlutedSurfaceOptions {
   mediaNeutralGlass?: boolean;
 }
 
+export type PaletteRef = PresetId | string | PaletteInput;
+
+export interface FlutedMorphStateOptions {
+  /** Primary palette: preset ID string or full/partial palette object. */
+  paletteA?: PaletteRef;
+  /** Optional secondary palette to blend toward using `paletteMix`. */
+  paletteB?: PaletteRef | null;
+  /** Blend factor in [0, 1] from `paletteA` to `paletteB`. */
+  paletteMix?: number;
+  /** Primary procedural wave pattern ID. */
+  pattern?: PatternId | string;
+  /** Optional 4-number tuple or named parameter object for `pattern`. */
+  patternParams?: PatternParamTuple | Record<string, number>;
+  /** Optional secondary procedural wave pattern ID (or `null` to disable crossfade). */
+  patternNext?: PatternId | string | null;
+  /** Optional 4-number tuple or named parameter object for `patternNext`. */
+  patternParamsNext?: PatternParamTuple | Record<string, number>;
+  /** Crossfade factor in [0, 1] from `pattern` to `patternNext`. */
+  patternBlend?: number;
+  /** Live media-to-procedural crossfade weight in [0, 1] (0 = pure procedural, 1 = pure media). */
+  mediaBlend?: number;
+  /**
+   * Optional neutral studio glass weight in [0, 1].
+   * When omitted (or `null`) and media is active, auto-scales with `mediaBlend * (mediaNeutralGlass ? 0.88 : 0.0)`.
+   */
+  neutralGlass?: number | null;
+  /** Optional partial glass optical overrides applied in place. */
+  glassSettings?: Partial<GlassSettings>;
+}
+
+export interface FlutedMediaElementOptions {
+  /** Initial media blend factor in [0, 1]. */
+  blend?: number;
+  /** Media framing mode ('cover' or 'contain'). */
+  fitMode?: 'cover' | 'contain';
+  /** Whether to auto-scale neutral studio glass reflections with `mediaBlend` (default true). */
+  neutralGlass?: boolean;
+}
+
+export type FlutedTransitionTarget =
+  | PresetId
+  | string
+  | {
+      preset?: PresetId | string;
+      palette?: PaletteRef;
+      pattern?: PatternId | string;
+      patternParams?: PatternParamTuple | Record<string, number>;
+      mediaBlend?: number;
+      glassSettings?: Partial<GlassSettings>;
+    };
+
+export interface FlutedTransitionOptions {
+  /** Transition duration in milliseconds (default 650). */
+  durationMs?: number;
+  /** Optional easing function mapping linear t in [0, 1] to eased progress. */
+  easing?: (t: number) => number;
+}
+
 export interface FlutedSurfaceState {
   presetId: string;
   palette: CustomPalette & {
@@ -142,6 +204,10 @@ export interface FlutedSurfaceState {
   };
   pattern: PatternId;
   patternParams: PatternParamTuple;
+  patternNext: PatternId | null;
+  patternBlend: number;
+  mediaBlend: number;
+  mediaReady: boolean;
   glassSettings: GlassSettings;
   speed: number;
   renderMode: FlutedRenderMode;
@@ -157,6 +223,12 @@ export interface FlutedSurfaceState {
 export interface FlutedSurfaceHandle {
   readonly canvas: HTMLCanvasElement;
   update(nextOptions: FlutedSurfaceOptions): void;
+  setMorphState(morphOpts: FlutedMorphStateOptions): void;
+  setMediaElement(
+    element: HTMLVideoElement | HTMLImageElement | null,
+    opts?: FlutedMediaElementOptions,
+  ): void;
+  transitionTo(target: FlutedTransitionTarget, opts?: FlutedTransitionOptions): void;
   play(): void;
   pause(): void;
   setTime(seconds: number): void;
@@ -275,6 +347,10 @@ export {
   parseHexColorInput,
   deriveMultiColorPalette,
   deriveCustomPalette,
+  lerpHexColor,
+  interpolateColorStops,
+  interpolatePalettes,
+  interpolatePatternParams,
   generateHarmoniousPalette,
   resolvePresetConfig,
   computeEffectiveAspect,

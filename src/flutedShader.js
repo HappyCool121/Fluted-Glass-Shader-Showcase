@@ -109,6 +109,14 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
   uniform float u_waveWhite;
   uniform float u_pattern;
   uniform vec4 u_patternParams;
+  uniform float u_patternNext;
+  uniform vec4 u_patternParamsNext;
+  uniform float u_patternBlend;
+  uniform sampler2D u_mediaTex;
+  uniform float u_mediaBlend;
+  uniform float u_mediaReady;
+  uniform float u_mediaAspect;
+  uniform float u_mediaFitMode;
   uniform vec3 u_palette[8];
   uniform float u_paletteCount;
   uniform vec2 u_sizePx;
@@ -527,38 +535,86 @@ export const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     return col;
   }
 
-  void main() {
-    // Keep wide banners identical while preserving lush wave spread on square & portrait tiles
-    float waveAspect = max(u_aspect, 1.35);
-    vec2 p = (vUv - 0.5) * vec2(waveAspect, 1.0);
-    float t = u_time;
-    float whiteAmt = clamp(u_waveWhite, 0.0, 1.5);
+  vec3 evaluateWavePattern(float patIdx, vec2 p, vec2 uv, float t, float whiteAmt, vec3 deepLeft, vec3 deepMid, vec4 params) {
+    if (patIdx < 0.5) {
+      return patternSilkWaves(p, uv, t, whiteAmt, deepLeft, deepMid, params);
+    } else if (patIdx < 1.5) {
+      return patternAuroraMesh(p, uv, t, whiteAmt, deepLeft, deepMid, params);
+    } else if (patIdx < 2.5) {
+      return patternLiquidMarble(p, uv, t, whiteAmt, deepLeft, deepMid, params);
+    } else if (patIdx < 3.5) {
+      return patternPrismaticStripes(p, uv, t, whiteAmt, deepLeft, deepMid, params);
+    } else if (patIdx < 4.5) {
+      return patternRadialBloom(p, uv, t, whiteAmt, deepLeft, deepMid, params);
+    } else if (patIdx < 5.5) {
+      return patternSolarCaustics(p, uv, t, whiteAmt, deepLeft, deepMid, params);
+    } else if (patIdx < 6.5) {
+      return patternSpiralVortex(p, uv, t, whiteAmt, deepLeft, deepMid, params);
+    }
+    return patternChromaticDunes(p, uv, t, whiteAmt, deepLeft, deepMid, params);
+  }
 
-    // Rich saturated anchors derived purely from the theme's own palette (never gray/black)
-    vec3 deepLeft = mix(u_colorLeft, u_creviceTint, 0.42);
-    vec3 deepMid = mix(u_colorMid, u_creviceTint, 0.48);
+  vec3 sampleMediaBackdrop(vec2 uv) {
+    float cAspect = max(0.01, u_aspect);
+    float mAspect = max(0.01, u_mediaAspect);
+    vec2 centered = uv - 0.5;
 
-    vec3 col;
-    if (u_pattern < 0.5) {
-      col = patternSilkWaves(p, vUv, t, whiteAmt, deepLeft, deepMid, u_patternParams);
-    } else if (u_pattern < 1.5) {
-      col = patternAuroraMesh(p, vUv, t, whiteAmt, deepLeft, deepMid, u_patternParams);
-    } else if (u_pattern < 2.5) {
-      col = patternLiquidMarble(p, vUv, t, whiteAmt, deepLeft, deepMid, u_patternParams);
-    } else if (u_pattern < 3.5) {
-      col = patternPrismaticStripes(p, vUv, t, whiteAmt, deepLeft, deepMid, u_patternParams);
-    } else if (u_pattern < 4.5) {
-      col = patternRadialBloom(p, vUv, t, whiteAmt, deepLeft, deepMid, u_patternParams);
-    } else if (u_pattern < 5.5) {
-      col = patternSolarCaustics(p, vUv, t, whiteAmt, deepLeft, deepMid, u_patternParams);
-    } else if (u_pattern < 6.5) {
-      col = patternSpiralVortex(p, vUv, t, whiteAmt, deepLeft, deepMid, u_patternParams);
+    if (u_mediaFitMode < 0.5) {
+      // Cover: fill frame edge-to-edge while preserving media aspect ratio
+      if (cAspect > mAspect) {
+        centered.y *= mAspect / cAspect;
+      } else {
+        centered.x *= cAspect / mAspect;
+      }
+      vec2 sampleUv = clamp(centered + 0.5, 0.0, 1.0);
+      return texture2D(u_mediaTex, sampleUv).rgb;
     } else {
-      col = patternChromaticDunes(p, vUv, t, whiteAmt, deepLeft, deepMid, u_patternParams);
+      // Contain: show entire media frame cleanly inside subtle architectural matte
+      if (cAspect > mAspect) {
+        centered.x *= cAspect / mAspect;
+      } else {
+        centered.y *= mAspect / cAspect;
+      }
+      vec2 sampleUv = centered + 0.5;
+      vec3 matte = vec3(0.07, 0.08, 0.11);
+      bool inside = sampleUv.x >= 0.0 && sampleUv.x <= 1.0 && sampleUv.y >= 0.0 && sampleUv.y <= 1.0;
+      return inside ? texture2D(u_mediaTex, clamp(sampleUv, 0.0, 1.0)).rgb : matte;
+    }
+  }
+
+  void main() {
+    float mediaWeight = (u_mediaReady > 0.5) ? clamp(u_mediaBlend, 0.0, 1.0) : 0.0;
+    vec3 col;
+
+    if (mediaWeight >= 0.999) {
+      col = sampleMediaBackdrop(vUv);
+    } else {
+      // Keep wide banners identical while preserving lush wave spread on square & portrait tiles
+      float waveAspect = max(u_aspect, 1.35);
+      vec2 p = (vUv - 0.5) * vec2(waveAspect, 1.0);
+      float t = u_time;
+      float whiteAmt = clamp(u_waveWhite, 0.0, 1.5);
+
+      // Rich saturated anchors derived purely from the theme's own palette (never gray/black)
+      vec3 deepLeft = mix(u_colorLeft, u_creviceTint, 0.42);
+      vec3 deepMid = mix(u_colorMid, u_creviceTint, 0.48);
+
+      vec3 colA = evaluateWavePattern(u_pattern, p, vUv, t, whiteAmt, deepLeft, deepMid, u_patternParams);
+      if (u_patternNext >= 0.0 && u_patternBlend > 0.001) {
+        vec3 colB = evaluateWavePattern(u_patternNext, p, vUv, t, whiteAmt, deepLeft, deepMid, u_patternParamsNext);
+        col = mix(colA, colB, clamp(u_patternBlend, 0.0, 1.0));
+      } else {
+        col = colA;
+      }
+
+      if (mediaWeight > 0.001) {
+        vec3 mediaCol = sampleMediaBackdrop(vUv);
+        col = mix(col, mediaCol, mediaWeight);
+      }
     }
 
     // Anti-banding dither on raw backdrop pass + optional antialiased rounded-corner mask
-    float dither = (interleavedGradientNoise(gl_FragCoord.xy) - 0.5) * (1.2 / 255.0);
+    float dither = (1.0 - mediaWeight) * (interleavedGradientNoise(gl_FragCoord.xy) - 0.5) * (1.2 / 255.0);
     float alpha = 1.0;
     if (u_cornerRadiusPx > 0.5) {
       vec2 qPx = (vUv - 0.5) * u_sizePx;
@@ -968,10 +1024,11 @@ export const FLUTED_GLASS_FRAGMENT_SHADER = /* glsl */ `
     // Subtle internal glass magnification clarity at the rib center vs slight optical richness at edges
     float edgeDispMask = clamp(leftBevelCurve * 0.95 + rightBevelCurve * 0.85 + cardBezel * 0.85, 0.0, 1.0);
 
-    // Neutral glass diagnostics mode (used in Studio's middle Glass Optics preview)
-    vec3 highlightCol = mix(u_colorHighlight, vec3(1.0), u_neutralGlass);
-    vec3 accentCol = mix(u_colorAccent, vec3(0.88, 0.91, 0.96), u_neutralGlass);
-    vec3 creviceCol = mix(u_creviceTint, vec3(0.46, 0.51, 0.60), u_neutralGlass);
+    // Neutral glass diagnostics & continuous media-to-procedural reflection blend
+    float neutralGlass = clamp(u_neutralGlass, 0.0, 1.0);
+    vec3 highlightCol = mix(u_colorHighlight, vec3(1.0), neutralGlass);
+    vec3 accentCol = mix(u_colorAccent, vec3(0.88, 0.91, 0.96), neutralGlass);
+    vec3 creviceCol = mix(u_creviceTint, vec3(0.46, 0.51, 0.60), neutralGlass);
 
     // Luminous pastel prismatic dispersion shimmer along steep refractive bevels
     vec3 prismTint = vec3(
@@ -979,13 +1036,13 @@ export const FLUTED_GLASS_FRAGMENT_SHADER = /* glsl */ `
       0.5 + 0.5 * sin(t * 6.2831 + 2.4 + fluteId * 0.7),
       0.5 + 0.5 * sin(t * 6.2831 + 4.5 + fluteId * 0.7)
     );
-    refractedCol = mix(refractedCol, mix(highlightCol, prismTint, mix(0.38, 0.52, u_neutralGlass)), edgeDispMask * 0.16 * min(refractAmt, 2.0) * min(hlAmt, 1.4));
+    refractedCol = mix(refractedCol, mix(highlightCol, prismTint, mix(0.38, 0.52, neutralGlass)), edgeDispMask * 0.16 * min(refractAmt, 2.0) * min(hlAmt, 1.4));
 
     // Optical lens caustics: curved cylindrical glass concentrates transmitted light internally
     float causticPrimary = exp(-pow((t - 0.24) / 0.10, 2.0));
     float causticSecondary = exp(-pow((t - 0.78) / 0.06, 2.0));
     float causticEnergy = clamp((causticPrimary * 0.16 + causticSecondary * 0.10) * clamp(refractAmt, 0.0, 2.2) * hlAmt * seam, 0.0, 0.75);
-    refractedCol = mix(refractedCol, highlightCol, causticEnergy * mix(1.0, 0.72, u_neutralGlass));
+    refractedCol = mix(refractedCol, highlightCol, causticEnergy * mix(1.0, 0.72, neutralGlass));
 
     // ------------------------------------------------------------------
     // Stage 4: Glass Surface Reflections, Schlick Fresnel & Right-Center Softbox Wash
@@ -1019,7 +1076,7 @@ export const FLUTED_GLASS_FRAGMENT_SHADER = /* glsl */ `
       0.0,
       1.0
     );
-    litCol = mix(litCol, highlightCol, reflectionAmt * mix(0.76, 0.68, u_neutralGlass));
+    litCol = mix(litCol, highlightCol, reflectionAmt * mix(0.76, 0.68, neutralGlass));
 
     // Optional Preview UI Card perimeter bezel rim highlight
     litCol = mix(litCol, highlightCol, clamp(cardBezel * 0.34, 0.0, 0.85));
@@ -1027,7 +1084,7 @@ export const FLUTED_GLASS_FRAGMENT_SHADER = /* glsl */ `
     // Controllable right-center overhead studio glass reflection wash (suppressed in neutral glass diagnostic mode)
     float xDiagWash = vUv.x - (vUv.y - 0.5) * 0.22;
     float washDist = (xDiagWash - u_washCenter) / u_washWidth;
-    float wash = exp(-washDist * washDist) * (1.0 - u_neutralGlass);
+    float wash = exp(-washDist * washDist) * (1.0 - neutralGlass);
     vec3 washReflect = mix(highlightCol, accentCol, 0.26);
     litCol = mix(litCol, washReflect, wash * u_washStrength * clamp(0.32 * hlAmt, 0.0, 0.72));
 

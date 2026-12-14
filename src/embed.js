@@ -26,10 +26,57 @@ import {
   deriveMultiColorPalette,
   fluteCountToFreq,
   getDefaultPatternParams,
+  interpolatePalettes,
+  interpolatePatternParams,
   normalizePatternId,
   resolvePresetConfig,
 } from './bannerMath.ts';
 import { GlassTestBackdrop } from './glassTestBackdrop.js';
+
+function clamp01(value) {
+  return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+}
+
+function defaultEaseInOutCubic(t) {
+  const u = clamp01(t);
+  return u < 0.5 ? 4 * u * u * u : 1 - ((-2 * u + 2) ** 3) / 2;
+}
+
+function isVideoElement(el) {
+  if (!el || typeof el !== 'object') return false;
+  if (typeof HTMLVideoElement !== 'undefined' && el instanceof HTMLVideoElement) return true;
+  return String(el.tagName || '').toUpperCase() === 'VIDEO';
+}
+
+function isImageElement(el) {
+  if (!el || typeof el !== 'object') return false;
+  if (typeof HTMLImageElement !== 'undefined' && el instanceof HTMLImageElement) return true;
+  return String(el.tagName || '').toUpperCase() === 'IMG';
+}
+
+const PRESET_CONFIG_CACHE = new Map();
+
+function getCachedPresetConfig(presetId) {
+  if (typeof presetId !== 'string' || !presetId) return null;
+  if (PRESET_CONFIG_CACHE.has(presetId)) return PRESET_CONFIG_CACHE.get(presetId);
+  const theme = THEME_BY_ID[presetId];
+  if (!theme) return null;
+  const resolved = resolvePresetConfig(theme, null);
+  PRESET_CONFIG_CACHE.set(presetId, resolved);
+  return resolved;
+}
+
+function resolvePaletteRef(ref, fallbackPalette) {
+  if (typeof ref === 'string') {
+    const presetCfg = getCachedPresetConfig(ref.trim());
+    if (presetCfg) return presetCfg;
+    return fallbackPalette;
+  }
+  if (ref && typeof ref === 'object') {
+    return ref;
+  }
+  return fallbackPalette;
+}
 
 function safeRgbTuple(hex, fallback = [0.5, 0.5, 1.0]) {
   try {
@@ -353,6 +400,14 @@ export function createFlutedSurface(containerEl, options = {}) {
     u_waveWhite: { value: DEFAULT_GLASS_SETTINGS.waveWhite },
     u_pattern: { value: 0 },
     u_patternParams: { value: new THREE.Vector4(1, 1, 1, 1) },
+    u_patternNext: { value: -1.0 },
+    u_patternParamsNext: { value: new THREE.Vector4(1, 1, 1, 1) },
+    u_patternBlend: { value: 0.0 },
+    u_mediaTex: { value: null },
+    u_mediaBlend: { value: 0.0 },
+    u_mediaReady: { value: 0.0 },
+    u_mediaAspect: { value: 16 / 9 },
+    u_mediaFitMode: { value: 0.0 },
     u_palette: { value: initialPaletteVecs },
     u_paletteCount: { value: 3 },
     u_sizePx: { value: new THREE.Vector2(800, 450) },
@@ -432,20 +487,42 @@ export function createFlutedSurface(containerEl, options = {}) {
 
   let testBackdrop = null;
 
-  // Optional custom media URL state
+  // Optional custom media state (internal mediaUrl or caller-owned element)
   let loadedMediaUrl = null;
   let mediaTexture = null;
   let mediaVideoEl = null;
+  let externalMediaEl = null;
+  let externalMediaCleanup = null;
+  let mediaReady = false;
   let mediaAspect = 16 / 9;
   let mediaLoadSeq = 0;
+
+  // Live morph & transition state
+  let morphPatternNext = null;
+  let morphPatternParamsNext = [1, 1, 1, 1];
+  let morphPatternBlend = 0;
+  let morphMediaBlend = 0;
+  let hasExplicitMediaBlend = false;
+  let neutralGlassOverride = null;
+  let activeTransition = null;
 
   let cssWidth = 0;
   let cssHeight = 0;
   let currentDpr = 1;
 
+  function cancelTransition() {
+    activeTransition = null;
+  }
+
   function clearMedia() {
     mediaLoadSeq += 1;
     loadedMediaUrl = null;
+    if (externalMediaCleanup) {
+      externalMediaCleanup();
+      externalMediaCleanup = null;
+    }
+    // Caller owns externalMediaEl — never pause, mutate, or destroy it.
+    externalMediaEl = null;
     if (mediaVideoEl) {
       try {
         mediaVideoEl.pause();
@@ -460,13 +537,16 @@ export function createFlutedSurface(containerEl, options = {}) {
       mediaTexture.dispose();
       mediaTexture = null;
     }
+    mediaReady = false;
     mediaUniforms.u_mediaTex.value = null;
+    backdropUniforms.u_mediaTex.value = null;
+    backdropUniforms.u_mediaReady.value = 0.0;
   }
 
   function loadMediaIfNeeded() {
     const nextUrl = state.mediaUrl;
     if (!nextUrl) {
-      if (loadedMediaUrl || mediaTexture) clearMedia();
+      if (loadedMediaUrl) clearMedia();
       return;
     }
     if (nextUrl === loadedMediaUrl) return;
@@ -497,12 +577,20 @@ export function createFlutedSurface(containerEl, options = {}) {
 
         mediaVideoEl = video;
         mediaTexture = tex;
+        mediaReady = true;
         mediaAspect =
           video.videoWidth > 0 && video.videoHeight > 0
             ? video.videoWidth / video.videoHeight
             : 16 / 9;
+        if (!hasExplicitMediaBlend) {
+          morphMediaBlend = 1.0;
+        }
         mediaUniforms.u_mediaTex.value = tex;
         mediaUniforms.u_mediaAspect.value = mediaAspect;
+        backdropUniforms.u_mediaAspect.value = mediaAspect;
+        backdropUniforms.u_mediaReady.value = 1.0;
+        backdropUniforms.u_mediaBlend.value = morphMediaBlend;
+        backdropUniforms.u_mediaTex.value = morphMediaBlend > 0.001 ? tex : null;
         if (isPlaying && !shouldFreezeMotion()) {
           const p = video.play();
           if (p && typeof p.catch === 'function') p.catch(() => {});
@@ -527,25 +615,28 @@ export function createFlutedSurface(containerEl, options = {}) {
         tex.needsUpdate = true;
 
         mediaTexture = tex;
+        mediaReady = true;
         mediaAspect =
           img.naturalWidth > 0 && img.naturalHeight > 0
             ? img.naturalWidth / img.naturalHeight
             : 16 / 9;
+        if (!hasExplicitMediaBlend) {
+          morphMediaBlend = 1.0;
+        }
         mediaUniforms.u_mediaTex.value = tex;
         mediaUniforms.u_mediaAspect.value = mediaAspect;
+        backdropUniforms.u_mediaAspect.value = mediaAspect;
+        backdropUniforms.u_mediaReady.value = 1.0;
+        backdropUniforms.u_mediaBlend.value = morphMediaBlend;
+        backdropUniforms.u_mediaTex.value = morphMediaBlend > 0.001 ? tex : null;
         renderNow();
       };
       img.src = nextUrl;
     }
   }
 
-  function applyUniforms() {
+  function applyPaletteUniforms(includePhaseOffset = false) {
     const pal = state.palette;
-    const gs = state.glassSettings;
-    const patInfo = PATTERN_BY_ID[state.pattern] || { index: 0 };
-    const glassPat = GLASS_PATTERN_BY_ID[gs.glassPattern] || { index: 0, name: 'C-Curve' };
-    const glassTyp = GLASS_TYPE_BY_ID[gs.glassType] || { index: 0, name: 'Reeded Convex' };
-
     const leftRgb = safeRgbTuple(pal.colorLeft);
     const midRgb = safeRgbTuple(pal.colorMid);
     const accentRgb = safeRgbTuple(pal.colorAccent);
@@ -553,7 +644,10 @@ export function createFlutedSurface(containerEl, options = {}) {
     const rightRgb = safeRgbTuple(pal.rightReturnColor || pal.colorMid);
     const crevRgb = safeRgbTuple(pal.creviceTint);
 
-    backdropUniforms.u_phaseOffset.value = pal.phaseOffset ?? 0;
+    if (includePhaseOffset) {
+      backdropUniforms.u_phaseOffset.value = pal.phaseOffset ?? 0;
+      glassUniforms.u_phaseOffset.value = pal.phaseOffset ?? 0;
+    }
     backdropUniforms.u_colorLeft.value.set(leftRgb[0], leftRgb[1], leftRgb[2]);
     backdropUniforms.u_colorMid.value.set(midRgb[0], midRgb[1], midRgb[2]);
     backdropUniforms.u_colorAccent.value.set(accentRgb[0], accentRgb[1], accentRgb[2]);
@@ -574,7 +668,17 @@ export function createFlutedSurface(containerEl, options = {}) {
     backdropUniforms.u_washWidth.value = pal.washWidth ?? 0.12;
     backdropUniforms.u_washStrength.value = pal.washStrength ?? 0.64;
     backdropUniforms.u_topAccentStrength.value = pal.topAccentStrength ?? 0.34;
-    backdropUniforms.u_waveWhite.value = gs.waveWhite;
+
+    glassUniforms.u_colorAccent.value.set(accentRgb[0], accentRgb[1], accentRgb[2]);
+    glassUniforms.u_colorHighlight.value.set(hlRgb[0], hlRgb[1], hlRgb[2]);
+    glassUniforms.u_creviceTint.value.set(crevRgb[0], crevRgb[1], crevRgb[2]);
+    glassUniforms.u_washCenter.value = pal.washCenter ?? 0.6;
+    glassUniforms.u_washWidth.value = pal.washWidth ?? 0.12;
+    glassUniforms.u_washStrength.value = pal.washStrength ?? 0.64;
+  }
+
+  function applyPatternUniforms() {
+    const patInfo = PATTERN_BY_ID[state.pattern] || { index: 0 };
     backdropUniforms.u_pattern.value = patInfo.index;
     backdropUniforms.u_patternParams.value.set(
       state.patternParams[0],
@@ -583,11 +687,27 @@ export function createFlutedSurface(containerEl, options = {}) {
       state.patternParams[3],
     );
 
-    const effectiveLoopDur = Math.max(0.5, state.loopDuration * Math.max(0.25, state.speed));
-    backdropUniforms.u_loopMode.value = state.seamlessLoop ? 1.0 : 0.0;
-    backdropUniforms.u_loopDuration.value = effectiveLoopDur;
+    if (morphPatternNext && PATTERN_BY_ID[morphPatternNext] && morphPatternBlend > 0.001) {
+      backdropUniforms.u_patternNext.value = PATTERN_BY_ID[morphPatternNext].index;
+      backdropUniforms.u_patternParamsNext.value.set(
+        morphPatternParamsNext[0],
+        morphPatternParamsNext[1],
+        morphPatternParamsNext[2],
+        morphPatternParamsNext[3],
+      );
+      backdropUniforms.u_patternBlend.value = clamp01(morphPatternBlend);
+    } else {
+      backdropUniforms.u_patternNext.value = -1.0;
+      backdropUniforms.u_patternBlend.value = 0.0;
+    }
+  }
 
-    mediaUniforms.u_fitMode.value = state.mediaFitMode === 'contain' ? 1.0 : 0.0;
+  function applyGlassUniforms() {
+    const gs = state.glassSettings;
+    const glassPat = GLASS_PATTERN_BY_ID[gs.glassPattern] || { index: 0, name: 'C-Curve' };
+    const glassTyp = GLASS_TYPE_BY_ID[gs.glassType] || { index: 0, name: 'Reeded Convex' };
+
+    backdropUniforms.u_waveWhite.value = gs.waveWhite;
 
     const angleRad = degreesToRadians(gs.angleDeg);
     const effectiveAspect = state.aspectAwareFlutes
@@ -598,7 +718,6 @@ export function createFlutedSurface(containerEl, options = {}) {
     glassUniforms.u_angle.value = angleRad;
     glassUniforms.u_freq.value = freq;
     glassUniforms.u_curvature.value = gs.curvature;
-    glassUniforms.u_phaseOffset.value = pal.phaseOffset ?? 0;
     glassUniforms.u_glassPattern.value = glassPat.index;
     glassUniforms.u_glassType.value = glassTyp.index;
     glassUniforms.u_patternShape.value = gs.patternShape;
@@ -608,12 +727,141 @@ export function createFlutedSurface(containerEl, options = {}) {
     glassUniforms.u_highlightStrength.value = gs.highlightStrength;
     glassUniforms.u_frost.value = gs.frost;
     glassUniforms.u_glassEnabled.value = state.glassEnabled ? 1.0 : 0.0;
-    glassUniforms.u_colorAccent.value.set(accentRgb[0], accentRgb[1], accentRgb[2]);
-    glassUniforms.u_colorHighlight.value.set(hlRgb[0], hlRgb[1], hlRgb[2]);
-    glassUniforms.u_creviceTint.value.set(crevRgb[0], crevRgb[1], crevRgb[2]);
-    glassUniforms.u_washCenter.value = pal.washCenter ?? 0.6;
-    glassUniforms.u_washWidth.value = pal.washWidth ?? 0.12;
-    glassUniforms.u_washStrength.value = pal.washStrength ?? 0.64;
+  }
+
+  function applyUniforms() {
+    applyPaletteUniforms(true);
+    applyPatternUniforms();
+    applyGlassUniforms();
+
+    const effectiveLoopDur = Math.max(0.5, state.loopDuration * Math.max(0.25, state.speed));
+    backdropUniforms.u_loopMode.value = state.seamlessLoop ? 1.0 : 0.0;
+    backdropUniforms.u_loopDuration.value = effectiveLoopDur;
+
+    const fitVal = state.mediaFitMode === 'contain' ? 1.0 : 0.0;
+    mediaUniforms.u_fitMode.value = fitVal;
+    backdropUniforms.u_mediaFitMode.value = fitVal;
+  }
+
+  function applyMorphStateInternal(morphOpts = {}) {
+    if (!morphOpts || typeof morphOpts !== 'object') return;
+
+    if (
+      morphOpts.paletteA !== undefined ||
+      morphOpts.paletteB !== undefined ||
+      morphOpts.paletteMix !== undefined
+    ) {
+      const palA = resolvePaletteRef(morphOpts.paletteA, state.palette);
+      let nextPal;
+      if (morphOpts.paletteB !== undefined && morphOpts.paletteB !== null) {
+        const palB = resolvePaletteRef(morphOpts.paletteB, palA);
+        const mixT = clamp01(Number(morphOpts.paletteMix ?? 0));
+        nextPal = interpolatePalettes(palA, palB, mixT);
+      } else {
+        nextPal = interpolatePalettes(palA, palA, 0);
+      }
+      // Preserve stationary glass & wave phaseOffset to guarantee zero rib seam during morphs
+      state.palette = {
+        ...nextPal,
+        phaseOffset: state.palette.phaseOffset,
+      };
+      if (
+        typeof morphOpts.paletteA === 'string' &&
+        THEME_BY_ID[morphOpts.paletteA.trim()] &&
+        (morphOpts.paletteB === undefined || morphOpts.paletteB === null)
+      ) {
+        state.presetId = morphOpts.paletteA.trim();
+      }
+      applyPaletteUniforms(false);
+    }
+
+    let patternDirty = false;
+    if (morphOpts.pattern !== undefined) {
+      const nextPat = normalizePatternId(morphOpts.pattern, state.pattern) || DEFAULT_PATTERN_ID;
+      const changed = nextPat !== state.pattern;
+      state.pattern = nextPat;
+      if (morphOpts.patternParams !== undefined) {
+        state.patternParams = normalizePatternParamsInput(
+          nextPat,
+          morphOpts.patternParams,
+          getDefaultPatternParams(nextPat),
+        );
+      } else if (changed) {
+        state.patternParams = getDefaultPatternParams(nextPat);
+      }
+      patternDirty = true;
+    } else if (morphOpts.patternParams !== undefined) {
+      state.patternParams = normalizePatternParamsInput(
+        state.pattern,
+        morphOpts.patternParams,
+        state.patternParams,
+      );
+      patternDirty = true;
+    }
+
+    if (morphOpts.patternNext !== undefined) {
+      if (morphOpts.patternNext === null || morphOpts.patternNext === '') {
+        morphPatternNext = null;
+        morphPatternBlend = 0;
+      } else {
+        const nextPat2 = normalizePatternId(morphOpts.patternNext, null);
+        const changed2 = nextPat2 !== morphPatternNext;
+        morphPatternNext = nextPat2;
+        if (nextPat2) {
+          if (morphOpts.patternParamsNext !== undefined) {
+            morphPatternParamsNext = normalizePatternParamsInput(
+              nextPat2,
+              morphOpts.patternParamsNext,
+              getDefaultPatternParams(nextPat2),
+            );
+          } else if (changed2) {
+            morphPatternParamsNext = getDefaultPatternParams(nextPat2);
+          }
+        }
+      }
+      patternDirty = true;
+    } else if (morphOpts.patternParamsNext !== undefined && morphPatternNext) {
+      morphPatternParamsNext = normalizePatternParamsInput(
+        morphPatternNext,
+        morphOpts.patternParamsNext,
+        morphPatternParamsNext,
+      );
+      patternDirty = true;
+    }
+
+    if (morphOpts.patternBlend !== undefined) {
+      morphPatternBlend = morphPatternNext ? clamp01(Number(morphOpts.patternBlend)) : 0;
+      patternDirty = true;
+    }
+
+    if (patternDirty) {
+      applyPatternUniforms();
+    }
+
+    if (morphOpts.mediaBlend !== undefined) {
+      morphMediaBlend = clamp01(Number(morphOpts.mediaBlend));
+      hasExplicitMediaBlend = true;
+      backdropUniforms.u_mediaBlend.value = morphMediaBlend;
+      if (morphOpts.neutralGlass === undefined) {
+        neutralGlassOverride = null;
+      }
+    }
+
+    if (morphOpts.neutralGlass !== undefined) {
+      if (morphOpts.neutralGlass === null) {
+        neutralGlassOverride = null;
+      } else if (Number.isFinite(Number(morphOpts.neutralGlass))) {
+        neutralGlassOverride = clamp01(Number(morphOpts.neutralGlass));
+      }
+    }
+
+    if (morphOpts.glassSettings && typeof morphOpts.glassSettings === 'object') {
+      state.glassSettings = clampGlassSettings({
+        ...state.glassSettings,
+        ...morphOpts.glassSettings,
+      });
+      applyGlassUniforms();
+    }
   }
 
   function resize(explicitWidth, explicitHeight) {
@@ -661,9 +909,24 @@ export function createFlutedSurface(containerEl, options = {}) {
     const scaledTime = elapsedSec * state.speed;
     backdropUniforms.u_time.value = scaledTime;
 
-    const useMedia = Boolean(state.mediaUrl && mediaTexture);
-    if (useMedia && mediaVideoEl && mediaTexture.isVideoTexture) {
-      mediaTexture.needsUpdate = true;
+    const mediaActive = Boolean(mediaReady && mediaTexture && morphMediaBlend > 0.001);
+    if (mediaActive) {
+      backdropUniforms.u_mediaTex.value = mediaTexture;
+      backdropUniforms.u_mediaReady.value = 1.0;
+      backdropUniforms.u_mediaBlend.value = morphMediaBlend;
+      backdropUniforms.u_mediaAspect.value = mediaAspect;
+      backdropUniforms.u_mediaFitMode.value = state.mediaFitMode === 'contain' ? 1.0 : 0.0;
+      if (mediaTexture.isVideoTexture) {
+        const activeVideo = externalMediaEl || mediaVideoEl;
+        if (!activeVideo || activeVideo.readyState >= 2) {
+          mediaTexture.needsUpdate = true;
+        }
+      }
+    } else {
+      // Unbind VideoTexture while faded out so Three.js performs zero texImage2D uploads
+      backdropUniforms.u_mediaTex.value = null;
+      backdropUniforms.u_mediaReady.value = 0.0;
+      backdropUniforms.u_mediaBlend.value = 0.0;
     }
 
     const mode = state.renderMode;
@@ -696,41 +959,118 @@ export function createFlutedSurface(containerEl, options = {}) {
     }
 
     if (mode === 'wave_only' || !state.glassEnabled) {
-      if (useMedia) {
-        mediaUniforms.u_sizePx.value.set(cssWidth, cssHeight);
-        mediaUniforms.u_cornerRadiusPx.value = cornerRadius;
-      } else {
-        backdropUniforms.u_sizePx.value.set(cssWidth, cssHeight);
-        backdropUniforms.u_cornerRadiusPx.value = cornerRadius;
-      }
+      backdropUniforms.u_sizePx.value.set(cssWidth, cssHeight);
+      backdropUniforms.u_cornerRadiusPx.value = cornerRadius;
       renderer.setRenderTarget(null);
-      renderer.render(useMedia ? mediaScene : backdropScene, camera);
+      renderer.render(backdropScene, camera);
       return;
     }
 
-    // Combined Two-Pass: Pass 1 -> backdropTarget, Pass 2 -> canvas
+    // Combined Two-Pass: Pass 1 (unified procedural + live media crossfade) -> backdropTarget, Pass 2 -> canvas
     const texW = Math.max(2, Math.round(cssWidth * currentDpr));
     const texH = Math.max(2, Math.round(cssHeight * currentDpr));
 
-    if (useMedia) {
-      mediaUniforms.u_sizePx.value.set(texW, texH);
-      mediaUniforms.u_cornerRadiusPx.value = 0.0;
-    } else {
-      backdropUniforms.u_sizePx.value.set(texW, texH);
-      backdropUniforms.u_cornerRadiusPx.value = 0.0;
-    }
+    backdropUniforms.u_sizePx.value.set(texW, texH);
+    backdropUniforms.u_cornerRadiusPx.value = 0.0;
     renderer.setRenderTarget(backdropTarget);
-    renderer.render(useMedia ? mediaScene : backdropScene, camera);
+    renderer.render(backdropScene, camera);
 
     glassUniforms.u_backdropTex.value = backdropTarget.texture;
     glassUniforms.u_backdropUvScale.value.set(1, 1);
     glassUniforms.u_backdropUvHalfTexel.value.set(0.5 / texW, 0.5 / texH);
-    glassUniforms.u_neutralGlass.value = useMedia && state.mediaNeutralGlass ? 0.85 : 0.0;
+
+    let neutralGlassVal = 0.0;
+    if (neutralGlassOverride !== null) {
+      neutralGlassVal = neutralGlassOverride;
+    } else if (mediaActive) {
+      const legacyUrlOnly = Boolean(loadedMediaUrl && !externalMediaEl && !hasExplicitMediaBlend);
+      neutralGlassVal = legacyUrlOnly
+        ? state.mediaNeutralGlass
+          ? 0.85
+          : 0.0
+        : morphMediaBlend * (state.mediaNeutralGlass ? 0.88 : 0.0);
+    }
+    glassUniforms.u_neutralGlass.value = neutralGlassVal;
     glassUniforms.u_sizePx.value.set(cssWidth, cssHeight);
     glassUniforms.u_cornerRadiusPx.value = cornerRadius;
 
     renderer.setRenderTarget(null);
     renderer.render(glassScene, camera);
+  }
+
+  function stepTransition(nowMs) {
+    const tr = activeTransition;
+    if (!tr) return;
+    const rawT = tr.durationMs > 0 ? clamp01((nowMs - tr.startMs) / tr.durationMs) : 1;
+    const easedT = clamp01(tr.easing(rawT));
+    const finished = rawT >= 1;
+
+    const morphPatch = {
+      paletteA: tr.fromPalette,
+      paletteB: tr.toPalette,
+      paletteMix: finished ? 1 : easedT,
+    };
+
+    if (tr.fromPattern !== tr.toPattern) {
+      if (finished) {
+        morphPatch.pattern = tr.toPattern;
+        morphPatch.patternParams = tr.toPatternParams;
+        morphPatch.patternNext = null;
+        morphPatch.patternBlend = 0;
+      } else {
+        morphPatch.pattern = tr.fromPattern;
+        morphPatch.patternParams = tr.fromPatternParams;
+        morphPatch.patternNext = tr.toPattern;
+        morphPatch.patternParamsNext = tr.toPatternParams;
+        morphPatch.patternBlend = easedT;
+      }
+    } else if (tr.interpolateParams) {
+      morphPatch.pattern = tr.toPattern;
+      morphPatch.patternParams = finished
+        ? tr.toPatternParams
+        : interpolatePatternParams(tr.fromPatternParams, tr.toPatternParams, easedT);
+      morphPatch.patternNext = null;
+      morphPatch.patternBlend = 0;
+    }
+
+    if (tr.hasMediaBlend) {
+      morphPatch.mediaBlend = finished
+        ? tr.toMediaBlend
+        : tr.fromMediaBlend + (tr.toMediaBlend - tr.fromMediaBlend) * easedT;
+    }
+
+    if (tr.toGlass) {
+      if (finished) {
+        morphPatch.glassSettings = tr.toGlass;
+      } else {
+        const fg = tr.fromGlass;
+        const tg = tr.toGlass;
+        const lerpN = (a, b) => a + (b - a) * easedT;
+        morphPatch.glassSettings = {
+          glassPattern: easedT >= 0.5 ? tg.glassPattern : fg.glassPattern,
+          glassType: easedT >= 0.5 ? tg.glassType : fg.glassType,
+          patternShape: lerpN(fg.patternShape, tg.patternShape),
+          refraction: lerpN(fg.refraction, tg.refraction),
+          ribCurve: lerpN(fg.ribCurve, tg.ribCurve),
+          divisionStrength: lerpN(fg.divisionStrength, tg.divisionStrength),
+          fluteCount: lerpN(fg.fluteCount, tg.fluteCount),
+          angleDeg: lerpN(fg.angleDeg, tg.angleDeg),
+          curvature: lerpN(fg.curvature, tg.curvature),
+          highlightStrength: lerpN(fg.highlightStrength, tg.highlightStrength),
+          waveWhite: lerpN(fg.waveWhite, tg.waveWhite),
+          frost: lerpN(fg.frost, tg.frost),
+        };
+      }
+    }
+
+    applyMorphStateInternal(morphPatch);
+
+    if (finished) {
+      if (tr.targetPresetId) {
+        state.presetId = tr.targetPresetId;
+      }
+      activeTransition = null;
+    }
   }
 
   function shouldFreezeMotion() {
@@ -744,8 +1084,19 @@ export function createFlutedSurface(containerEl, options = {}) {
     return true;
   }
 
+  function shouldRunTransition() {
+    if (isDisposed || contextLost || !activeTransition || shouldFreezeMotion()) return false;
+    if (!isTabVisible) return false;
+    if (state.pauseWhenOffscreen && !isVisible) return false;
+    return true;
+  }
+
+  function shouldTick() {
+    return shouldAnimate() || shouldRunTransition();
+  }
+
   function scheduleTick() {
-    if (!shouldAnimate()) {
+    if (!shouldTick()) {
       if (rafId) {
         cancelAnimationFrame(rafId);
         rafId = 0;
@@ -760,12 +1111,17 @@ export function createFlutedSurface(containerEl, options = {}) {
 
   function onFrame(nowMs) {
     rafId = 0;
-    if (!shouldAnimate()) return;
+    if (!shouldTick()) return;
     const dt = Math.min(0.1, Math.max(0, (nowMs - lastFrameMs) / 1000));
     lastFrameMs = nowMs;
-    elapsedSec += dt;
-    if (state.seamlessLoop && state.loopDuration > 0) {
-      elapsedSec %= state.loopDuration;
+    if (shouldAnimate()) {
+      elapsedSec += dt;
+      if (state.seamlessLoop && state.loopDuration > 0) {
+        elapsedSec %= state.loopDuration;
+      }
+    }
+    if (activeTransition) {
+      stepTransition(nowMs);
     }
     renderNow();
     scheduleTick();
@@ -830,13 +1186,277 @@ export function createFlutedSurface(containerEl, options = {}) {
 
     update(nextOptions = {}) {
       if (isDisposed) return;
+      cancelTransition();
       state = resolveSurfaceConfig(nextOptions, state);
       if (nextOptions.autoPlay === true) isPlaying = true;
       if (nextOptions.autoPlay === false) isPlaying = false;
+      if (nextOptions.mediaUrl === null) {
+        clearMedia();
+        morphMediaBlend = 0;
+        hasExplicitMediaBlend = false;
+      }
       loadMediaIfNeeded();
       applyUniforms();
       resize();
       renderNow();
+      scheduleTick();
+    },
+
+    setMorphState(morphOpts = {}) {
+      if (isDisposed) return;
+      cancelTransition();
+      applyMorphStateInternal(morphOpts);
+      if (!shouldTick() || !rafId) {
+        renderNow();
+      }
+    },
+
+    setMediaElement(element, opts = {}) {
+      if (isDisposed) return;
+      const safeOpts = opts && typeof opts === 'object' ? opts : {};
+
+      if (safeOpts.fitMode === 'cover' || safeOpts.fitMode === 'contain') {
+        state.mediaFitMode = safeOpts.fitMode;
+        const fitVal = safeOpts.fitMode === 'contain' ? 1.0 : 0.0;
+        backdropUniforms.u_mediaFitMode.value = fitVal;
+        mediaUniforms.u_fitMode.value = fitVal;
+      }
+      if (safeOpts.neutralGlass !== undefined) {
+        state.mediaNeutralGlass = Boolean(safeOpts.neutralGlass);
+      }
+
+      if (!element) {
+        clearMedia();
+        state.mediaUrl = null;
+        if (safeOpts.blend !== undefined && Number.isFinite(Number(safeOpts.blend))) {
+          morphMediaBlend = clamp01(Number(safeOpts.blend));
+          hasExplicitMediaBlend = true;
+        } else {
+          morphMediaBlend = 0;
+          hasExplicitMediaBlend = false;
+        }
+        backdropUniforms.u_mediaBlend.value = morphMediaBlend;
+        if (!shouldTick() || !rafId) {
+          renderNow();
+        }
+        return;
+      }
+
+      const isVideo = isVideoElement(element);
+      const isImage = isImageElement(element);
+      if (!isVideo && !isImage) {
+        throw new Error(
+          'setMediaElement(element, opts) requires an HTMLVideoElement, HTMLImageElement, or null.',
+        );
+      }
+
+      if (safeOpts.blend !== undefined && Number.isFinite(Number(safeOpts.blend))) {
+        morphMediaBlend = clamp01(Number(safeOpts.blend));
+        hasExplicitMediaBlend = true;
+      } else if (!hasExplicitMediaBlend) {
+        morphMediaBlend = 1.0;
+        hasExplicitMediaBlend = true;
+      }
+      backdropUniforms.u_mediaBlend.value = morphMediaBlend;
+
+      if (element === externalMediaEl) {
+        if (!shouldTick() || !rafId) {
+          renderNow();
+        }
+        return;
+      }
+
+      clearMedia();
+      state.mediaUrl = null;
+      externalMediaEl = element;
+      const seq = mediaLoadSeq;
+
+      if (isVideo) {
+        const bindVideoIfReady = () => {
+          if (isDisposed || seq !== mediaLoadSeq) return false;
+          const w = element.videoWidth;
+          const h = element.videoHeight;
+          if (!(w > 0 && h > 0 && element.readyState >= 2)) return false;
+
+          const tex = new THREE.VideoTexture(element);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.minFilter = THREE.LinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+          tex.wrapS = THREE.ClampToEdgeWrapping;
+          tex.wrapT = THREE.ClampToEdgeWrapping;
+          tex.generateMipmaps = false;
+
+          mediaTexture = tex;
+          mediaAspect = w / h;
+          mediaReady = true;
+          backdropUniforms.u_mediaAspect.value = mediaAspect;
+          backdropUniforms.u_mediaReady.value = 1.0;
+          backdropUniforms.u_mediaBlend.value = morphMediaBlend;
+          backdropUniforms.u_mediaTex.value = morphMediaBlend > 0.001 ? tex : null;
+          mediaUniforms.u_mediaTex.value = tex;
+          mediaUniforms.u_mediaAspect.value = mediaAspect;
+
+          if (externalMediaCleanup) {
+            externalMediaCleanup();
+            externalMediaCleanup = null;
+          }
+          renderNow();
+          return true;
+        };
+
+        if (!bindVideoIfReady()) {
+          const events = ['loadedmetadata', 'loadeddata', 'canplay', 'playing'];
+          for (const ev of events) {
+            element.addEventListener(ev, bindVideoIfReady);
+          }
+          externalMediaCleanup = () => {
+            for (const ev of events) {
+              element.removeEventListener(ev, bindVideoIfReady);
+            }
+          };
+        }
+      } else {
+        const bindImageIfReady = () => {
+          if (isDisposed || seq !== mediaLoadSeq) return false;
+          const w = element.naturalWidth;
+          const h = element.naturalHeight;
+          if (!(element.complete && w > 0 && h > 0)) return false;
+
+          const tex = new THREE.Texture(element);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.minFilter = THREE.LinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+          tex.wrapS = THREE.ClampToEdgeWrapping;
+          tex.wrapT = THREE.ClampToEdgeWrapping;
+          tex.generateMipmaps = false;
+          tex.needsUpdate = true;
+
+          mediaTexture = tex;
+          mediaAspect = w / h;
+          mediaReady = true;
+          backdropUniforms.u_mediaAspect.value = mediaAspect;
+          backdropUniforms.u_mediaReady.value = 1.0;
+          backdropUniforms.u_mediaBlend.value = morphMediaBlend;
+          backdropUniforms.u_mediaTex.value = morphMediaBlend > 0.001 ? tex : null;
+          mediaUniforms.u_mediaTex.value = tex;
+          mediaUniforms.u_mediaAspect.value = mediaAspect;
+
+          if (externalMediaCleanup) {
+            externalMediaCleanup();
+            externalMediaCleanup = null;
+          }
+          renderNow();
+          return true;
+        };
+
+        if (!bindImageIfReady()) {
+          element.addEventListener('load', bindImageIfReady);
+          externalMediaCleanup = () => {
+            element.removeEventListener('load', bindImageIfReady);
+          };
+        }
+      }
+    },
+
+    transitionTo(target, opts = {}) {
+      if (isDisposed) return;
+      cancelTransition();
+
+      const targetObj =
+        typeof target === 'string'
+          ? { preset: target }
+          : target && typeof target === 'object'
+            ? target
+            : {};
+      const safeOpts = opts && typeof opts === 'object' ? opts : {};
+
+      const durationMs = Number.isFinite(Number(safeOpts.durationMs))
+        ? Math.max(0, Number(safeOpts.durationMs))
+        : 650;
+      const easing = typeof safeOpts.easing === 'function' ? safeOpts.easing : defaultEaseInOutCubic;
+
+      const presetCfg =
+        typeof targetObj.preset === 'string' ? getCachedPresetConfig(targetObj.preset.trim()) : null;
+
+      // Snapshot current rendered state (even if cancelling a previous mid-flight transition)
+      const fromPalette = { ...state.palette, colors: [...state.palette.colors] };
+      const dominantPattern =
+        morphPatternNext && morphPatternBlend > 0.5 ? morphPatternNext : state.pattern;
+      const dominantParams =
+        morphPatternNext && morphPatternBlend > 0.5
+          ? [...morphPatternParamsNext]
+          : [...state.patternParams];
+      const fromMediaBlend = morphMediaBlend;
+      const fromGlass = { ...state.glassSettings };
+
+      const toPalette =
+        targetObj.palette !== undefined
+          ? resolvePaletteRef(targetObj.palette, presetCfg || fromPalette)
+          : presetCfg
+            ? presetCfg
+            : fromPalette;
+
+      const toPattern =
+        targetObj.pattern !== undefined
+          ? normalizePatternId(targetObj.pattern, presetCfg?.pattern || dominantPattern) ||
+            DEFAULT_PATTERN_ID
+          : presetCfg
+            ? presetCfg.pattern
+            : dominantPattern;
+
+      let toPatternParams;
+      if (targetObj.patternParams !== undefined) {
+        toPatternParams = normalizePatternParamsInput(
+          toPattern,
+          targetObj.patternParams,
+          getDefaultPatternParams(toPattern),
+        );
+      } else if (presetCfg && toPattern === presetCfg.pattern) {
+        toPatternParams = [...presetCfg.patternParams];
+      } else if (toPattern !== dominantPattern) {
+        toPatternParams = getDefaultPatternParams(toPattern);
+      } else {
+        toPatternParams = [...dominantParams];
+      }
+
+      const hasMediaBlend =
+        targetObj.mediaBlend !== undefined && Number.isFinite(Number(targetObj.mediaBlend));
+      const toMediaBlend = hasMediaBlend ? clamp01(Number(targetObj.mediaBlend)) : fromMediaBlend;
+
+      const toGlass =
+        targetObj.glassSettings && typeof targetObj.glassSettings === 'object'
+          ? clampGlassSettings({ ...fromGlass, ...targetObj.glassSettings })
+          : null;
+
+      const interpolateParams =
+        dominantPattern === toPattern &&
+        (targetObj.patternParams !== undefined || Boolean(presetCfg));
+
+      activeTransition = {
+        startMs: performance.now(),
+        durationMs,
+        easing,
+        fromPalette,
+        toPalette,
+        fromPattern: dominantPattern,
+        toPattern,
+        fromPatternParams: dominantParams,
+        toPatternParams,
+        interpolateParams,
+        hasMediaBlend,
+        fromMediaBlend,
+        toMediaBlend,
+        fromGlass,
+        toGlass,
+        targetPresetId: presetCfg ? presetCfg.id : null,
+      };
+
+      if (durationMs <= 0 || shouldFreezeMotion()) {
+        stepTransition(activeTransition.startMs + durationMs + 1);
+        renderNow();
+        return;
+      }
+
       scheduleTick();
     },
 
@@ -883,6 +1503,10 @@ export function createFlutedSurface(containerEl, options = {}) {
         palette: { ...state.palette, colors: [...state.palette.colors] },
         pattern: state.pattern,
         patternParams: [...state.patternParams],
+        patternNext: morphPatternNext,
+        patternBlend: morphPatternBlend,
+        mediaBlend: morphMediaBlend,
+        mediaReady,
         glassSettings: { ...state.glassSettings },
         speed: state.speed,
         renderMode: state.renderMode,
@@ -899,6 +1523,7 @@ export function createFlutedSurface(containerEl, options = {}) {
     dispose() {
       if (isDisposed) return;
       isDisposed = true;
+      cancelTransition();
       if (rafId) {
         cancelAnimationFrame(rafId);
         rafId = 0;

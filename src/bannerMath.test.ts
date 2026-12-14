@@ -37,6 +37,10 @@ import {
   formatRefractionLabel,
   formatSpeedLabel,
   generateHarmoniousPalette,
+  interpolateColorStops,
+  interpolatePalettes,
+  interpolatePatternParams,
+  lerpHexColor,
   normalizeGlassPatternId,
   normalizeGlassTypeId,
   normalizePatternId,
@@ -66,6 +70,11 @@ import {
   THEME_BY_ID,
   hexToSrgbTuple,
 } from './themes.js';
+import {
+  BACKDROP_FRAGMENT_SHADER,
+  FLUTED_GLASS_FRAGMENT_SHADER,
+  MEDIA_BACKDROP_FRAGMENT_SHADER,
+} from './flutedShader.js';
 
 test('theme registry defines all 12 curated presets covering all wave patterns, glass patterns, and glass types', () => {
   const expectedIds = [
@@ -557,4 +566,145 @@ test('machine-readable catalog/presets.json exists and matches authoritative reg
     assert.equal(entry.recipe.glassOptics.glassPattern, THEME_BY_ID[entry.id].defaultGlassSettings.glassPattern);
     assert.equal(entry.recipe.glassOptics.glassType, THEME_BY_ID[entry.id].defaultGlassSettings.glassType);
   }
+});
+
+test('lerpHexColor preserves exact endpoints, stays radiant in linear-light at midpoint, and handles invalid fallbacks', () => {
+  // Exact endpoints and clamping
+  assert.equal(lerpHexColor('#4c74f8', '#f46fa4', 0), '#4C74F8');
+  assert.equal(lerpHexColor('#4c74f8', '#f46fa4', 1), '#F46FA4');
+  assert.equal(lerpHexColor('#4C74F8', '#F46FA4', -0.5), '#4C74F8');
+  assert.equal(lerpHexColor('#4C74F8', '#F46FA4', 2.5), '#F46FA4');
+  assert.equal(lerpHexColor('#4C74F8', '#F46FA4', Number.NaN), '#4C74F8');
+  assert.equal(lerpHexColor('#f0a', '#0af', 0), '#FF00AA');
+
+  // Linear-light sRGB midpoint radiance vs naive sRGB muddy gray
+  const blueToRoseMid = lerpHexColor('#4C74F8', '#F46FA4', 0.5);
+  const [rMid, gMid, bMid] = hexToSrgbTuple(blueToRoseMid);
+  // Naive sRGB midpoint would be R≈0.627, B≈0.808; linear-light lifts radiant channels significantly
+  assert.ok(rMid > 0.7, `Expected linear-light R > 0.70, got ${rMid.toFixed(3)} (${blueToRoseMid})`);
+  assert.ok(bMid > 0.82, `Expected linear-light B > 0.82, got ${bMid.toFixed(3)} (${blueToRoseMid})`);
+  assert.ok(gMid > 0.42 && gMid < 0.47, `Expected linear-light G near 0.445, got ${gMid.toFixed(3)}`);
+
+  // Pure red -> pure green midpoint stays luminous (~#BCBC00), not muddy #808000
+  const redToGreenMid = lerpHexColor('#FF0000', '#00FF00', 0.5);
+  const [rgR, rgG, rgB] = hexToSrgbTuple(redToGreenMid);
+  assert.ok(rgR > 0.7 && rgG > 0.7 && rgB === 0, `Expected luminous yellow midpoint, got ${redToGreenMid}`);
+
+  // Invalid input fallbacks never throw and always return valid #RRGGBB
+  assert.equal(lerpHexColor('not-hex', '#F46FA4', 0.5), '#F46FA4');
+  assert.equal(lerpHexColor('#4C74F8', 'bad-hex', 0.5), '#4C74F8');
+  assert.equal(lerpHexColor('bad-a', 'bad-b', 0.5), '#7B64FA');
+});
+
+test('interpolateColorStops handles identical lengths, differing lengths, and stop-count clamping', () => {
+  const stops3A = ['#4C74F8', '#7FA8FF', '#D2F2FF'];
+  const stops3B = ['#9A88FA', '#F46FA4', '#F6D2EC'];
+
+  // Identical lengths preserve exact endpoints
+  assert.deepEqual(interpolateColorStops(stops3A, stops3B, 0), stops3A);
+  assert.deepEqual(interpolateColorStops(stops3A, stops3B, 1), stops3B);
+  assert.deepEqual(interpolateColorStops(stops3A, stops3B, -1), stops3A);
+  assert.deepEqual(interpolateColorStops(stops3A, stops3B, 5), stops3B);
+
+  const midSame = interpolateColorStops(stops3A, stops3B, 0.5);
+  assert.equal(midSame.length, 3);
+  assert.equal(midSame[0], lerpHexColor(stops3A[0], stops3B[0], 0.5));
+  assert.equal(midSame[1], lerpHexColor(stops3A[1], stops3B[1], 0.5));
+  assert.equal(midSame[2], lerpHexColor(stops3A[2], stops3B[2], 0.5));
+
+  // Differing lengths (2 stops -> 5 stops) sample cleanly along [0, 1] at max(lenA, lenB)
+  const stops2 = ['#0000FF', '#FF0000'];
+  const stops5 = ['#112233', '#334455', '#556677', '#778899', '#99AABB'];
+  const diffAt0 = interpolateColorStops(stops2, stops5, 0);
+  const diffAt1 = interpolateColorStops(stops2, stops5, 1);
+  const diffAtHalf = interpolateColorStops(stops2, stops5, 0.5);
+  assert.equal(diffAt0.length, 5);
+  assert.equal(diffAt0[0], '#0000FF');
+  assert.equal(diffAt0[2], lerpHexColor('#0000FF', '#FF0000', 0.5));
+  assert.equal(diffAt0[4], '#FF0000');
+  assert.deepEqual(diffAt1, stops5);
+  assert.equal(diffAtHalf.length, 5);
+  for (const hex of diffAtHalf) {
+    assert.equal(hexToSrgbTuple(hex).length, 3);
+  }
+
+  // Clamping at MAX_PALETTE_COLORS (8) and fallback for empty inputs
+  const stops10 = [
+    '#111111', '#222222', '#333333', '#444444', '#555555',
+    '#666666', '#777777', '#888888', '#999999', '#AAAAAA',
+  ];
+  assert.equal(interpolateColorStops(stops2, stops10, 0.5).length, MAX_PALETTE_COLORS);
+  assert.equal(interpolateColorStops([], [], 0.5).length, MIN_PALETTE_COLORS);
+});
+
+test('interpolatePalettes smoothly blends full presets and partial palette objects', () => {
+  const cobalt = resolvePresetConfig(THEME_BY_ID.cobalt_glacier, null);
+  const rose = resolvePresetConfig(THEME_BY_ID.rose_pearl, null);
+
+  const at0 = interpolatePalettes(cobalt, rose, 0);
+  assert.deepEqual(at0.colors, cobalt.colors);
+  assert.equal(at0.colorHighlight, cobalt.colorHighlight);
+  assert.equal(at0.highlight, cobalt.colorHighlight);
+  assert.equal(at0.rightReturnColor, cobalt.rightReturnColor);
+  assert.equal(at0.creviceTint, cobalt.creviceTint);
+  assert.equal(at0.topAccentStrength, cobalt.topAccentStrength);
+  assert.equal(at0.washStrength, cobalt.washStrength);
+
+  const at1 = interpolatePalettes(cobalt, rose, 1);
+  assert.deepEqual(at1.colors, rose.colors);
+  assert.equal(at1.colorHighlight, rose.colorHighlight);
+  assert.equal(at1.highlight, rose.colorHighlight);
+  assert.equal(at1.rightReturnColor, rose.rightReturnColor);
+  assert.equal(at1.creviceTint, rose.creviceTint);
+  assert.equal(at1.topAccentStrength, rose.topAccentStrength);
+  assert.equal(at1.washStrength, rose.washStrength);
+
+  const mid = interpolatePalettes(cobalt, rose, 0.5);
+  assert.equal(mid.colors.length, 3);
+  assert.equal(mid.colorHighlight, lerpHexColor(cobalt.colorHighlight, rose.colorHighlight, 0.5));
+  assert.equal(mid.rightReturnColor, lerpHexColor(cobalt.rightReturnColor, rose.rightReturnColor, 0.5));
+  assert.equal(mid.creviceTint, lerpHexColor(cobalt.creviceTint, rose.creviceTint, 0.5));
+  assert.ok(
+    Math.abs(mid.topAccentStrength - (cobalt.topAccentStrength + rose.topAccentStrength) / 2) < 1e-6,
+  );
+  assert.ok(Math.abs(mid.washStrength - (cobalt.washStrength + rose.washStrength) / 2) < 1e-6);
+
+  // Partial palette objects without explicit rightReturnColor/creviceTint derive cleanly
+  const partialMid = interpolatePalettes(
+    { colors: ['#4C74F8', '#A6EEFF'], highlight: '#FFFFFF', topAccentStrength: 0.2, washStrength: 0.4 },
+    { colors: ['#9A88FA', '#F46FA4', '#F6D2EC'], highlight: '#FFF9FC', topAccentStrength: 0.8, washStrength: 0.8 },
+    0.5,
+  );
+  assert.equal(partialMid.colors.length, 3);
+  assert.equal(hexToSrgbTuple(partialMid.rightReturnColor).length, 3);
+  assert.equal(hexToSrgbTuple(partialMid.creviceTint).length, 3);
+  assert.ok(Math.abs(partialMid.topAccentStrength - 0.5) < 1e-6);
+  assert.ok(Math.abs(partialMid.washStrength - 0.6) < 1e-6);
+});
+
+test('interpolatePatternParams linearly interpolates 4-tuples with clamping and safe fallbacks', () => {
+  assert.deepEqual(interpolatePatternParams([0.5, 1.0, 1.5, 2.0], [1.5, 2.0, 0.5, 0.0], 0), [0.5, 1.0, 1.5, 2.0]);
+  assert.deepEqual(interpolatePatternParams([0.5, 1.0, 1.5, 2.0], [1.5, 2.0, 0.5, 0.0], 1), [1.5, 2.0, 0.5, 0.0]);
+  assert.deepEqual(interpolatePatternParams([0.5, 1.0, 1.5, 2.0], [1.5, 2.0, 0.5, 0.0], 0.5), [1.0, 1.5, 1.0, 1.0]);
+  assert.deepEqual(interpolatePatternParams([0.5, 1.0, 1.5, 2.0], [1.5, 2.0, 0.5, 0.0], -2), [0.5, 1.0, 1.5, 2.0]);
+  assert.deepEqual(interpolatePatternParams([0.5, 1.0, 1.5, 2.0], [1.5, 2.0, 0.5, 0.0], 9), [1.5, 2.0, 0.5, 0.0]);
+  assert.deepEqual(interpolatePatternParams([2.0], [4.0, 2.0], 0.5), [3.0, 2.0, 1.0, 1.0]);
+});
+
+test('GLSL shaders expose smooth pattern crossfade and live media-to-procedural blend contract', () => {
+  for (const token of [
+    'uniform float u_patternNext;',
+    'uniform vec4 u_patternParamsNext;',
+    'uniform float u_patternBlend;',
+    'uniform sampler2D u_mediaTex;',
+    'uniform float u_mediaBlend;',
+    'uniform float u_mediaReady;',
+    'uniform float u_mediaAspect;',
+    'uniform float u_mediaFitMode;',
+    'vec3 evaluateWavePattern(',
+  ]) {
+    assert.ok(BACKDROP_FRAGMENT_SHADER.includes(token), `BACKDROP_FRAGMENT_SHADER missing: ${token}`);
+  }
+  assert.ok(MEDIA_BACKDROP_FRAGMENT_SHADER.includes('uniform sampler2D u_mediaTex;'));
+  assert.ok(FLUTED_GLASS_FRAGMENT_SHADER.includes('uniform float u_neutralGlass;'));
 });
