@@ -158,6 +158,31 @@ export interface CustomPalette {
   creviceTint: string;
 }
 
+export interface PaletteInput {
+  colors?: readonly string[];
+  colorLeft?: string;
+  colorMid?: string;
+  colorAccent?: string;
+  highlight?: string;
+  colorHighlight?: string;
+  rightReturnColor?: string;
+  creviceTint?: string;
+  washCenter?: number;
+  washWidth?: number;
+  washStrength?: number;
+  topAccentStrength?: number;
+  phaseOffset?: number;
+}
+
+export interface InterpolatedPalette extends CustomPalette {
+  highlight: string;
+  washCenter: number;
+  washWidth: number;
+  washStrength: number;
+  topAccentStrength: number;
+  phaseOffset: number;
+}
+
 export interface GlassSettings {
   glassPattern: GlassPatternId;
   glassType: GlassTypeId;
@@ -662,6 +687,193 @@ export function deriveCustomPalette(
   highlight: string,
 ): CustomPalette {
   return deriveMultiColorPalette([primary, secondary, accent], highlight);
+}
+
+function srgbChannelToLinear(c: number): number {
+  const clamped = Math.max(0, Math.min(1, c));
+  return clamped <= 0.04045 ? clamped / 12.92 : ((clamped + 0.055) / 1.055) ** 2.4;
+}
+
+function linearChannelToSrgb(l: number): number {
+  const clamped = Math.max(0, Math.min(1, l));
+  return clamped <= 0.0031308
+    ? clamped * 12.92
+    : 1.055 * clamped ** (1 / 2.4) - 0.055;
+}
+
+function clampUnit(t: number): number {
+  if (!Number.isFinite(t)) return 0;
+  return Math.max(0, Math.min(1, t));
+}
+
+/**
+ * Gamma-aware (linear-light sRGB -> linear -> mix -> sRGB) hex color interpolation
+ * so chromatic transitions stay radiant instead of dipping into muddy gray midpoints.
+ */
+export function lerpHexColor(hexA: string, hexB: string, t: number): string {
+  const parsedA = parseHexColorInput(hexA, true);
+  const parsedB = parseHexColorInput(hexB, true);
+  const normA = parsedA ?? parsedB ?? '#7B64FA';
+  const normB = parsedB ?? normA;
+
+  const u = clampUnit(t);
+  if (u <= 0) return normA;
+  if (u >= 1) return normB;
+  if (normA === normB) return normA;
+
+  const [rA, gA, bA] = hexToRgb(normA);
+  const [rB, gB, bB] = hexToRgb(normB);
+
+  const linR = srgbChannelToLinear(rA / 255) * (1 - u) + srgbChannelToLinear(rB / 255) * u;
+  const linG = srgbChannelToLinear(gA / 255) * (1 - u) + srgbChannelToLinear(gB / 255) * u;
+  const linB = srgbChannelToLinear(bA / 255) * (1 - u) + srgbChannelToLinear(bB / 255) * u;
+
+  return rgbToHex(
+    linearChannelToSrgb(linR) * 255,
+    linearChannelToSrgb(linG) * 255,
+    linearChannelToSrgb(linB) * 255,
+  );
+}
+
+function sampleStopArray(stops: readonly string[], pos: number): string {
+  if (stops.length <= 1) return stops[0] ?? '#7B64FA';
+  const scaled = clampUnit(pos) * (stops.length - 1);
+  const i0 = Math.floor(scaled);
+  const i1 = Math.min(stops.length - 1, i0 + 1);
+  const frac = scaled - i0;
+  if (frac <= 0 || i0 === i1) return stops[i0];
+  return lerpHexColor(stops[i0], stops[i1], frac);
+}
+
+/**
+ * Smoothly interpolate two color stop arrays of identical or differing lengths
+ * by sampling both along [0, 1] at max(lenA, lenB) positions (capped at 8 stops).
+ */
+export function interpolateColorStops(
+  colorsA: readonly string[],
+  colorsB: readonly string[],
+  t: number,
+): string[] {
+  const cleanA = (Array.isArray(colorsA) ? colorsA : [])
+    .map((c) => parseHexColorInput(c, true))
+    .filter((c): c is string => c !== null)
+    .slice(0, MAX_PALETTE_COLORS);
+  const cleanB = (Array.isArray(colorsB) ? colorsB : [])
+    .map((c) => parseHexColorInput(c, true))
+    .filter((c): c is string => c !== null)
+    .slice(0, MAX_PALETTE_COLORS);
+
+  if (cleanA.length === 0 && cleanB.length === 0) {
+    return ['#7B64FA', '#7D74FF'];
+  }
+  const stopsA = cleanA.length > 0 ? cleanA : cleanB;
+  const stopsB = cleanB.length > 0 ? cleanB : cleanA;
+
+  const count = Math.min(MAX_PALETTE_COLORS, Math.max(stopsA.length, stopsB.length));
+  const u = clampUnit(t);
+  const out: string[] = [];
+
+  for (let i = 0; i < count; i += 1) {
+    const pos = count <= 1 ? 0 : i / (count - 1);
+    const colA = sampleStopArray(stopsA, pos);
+    const colB = sampleStopArray(stopsB, pos);
+    out.push(lerpHexColor(colA, colB, u));
+  }
+  return out;
+}
+
+function normalizePaletteInput(input: PaletteInput | null | undefined): InterpolatedPalette {
+  const p = input && typeof input === 'object' ? input : {};
+  const rawColors =
+    Array.isArray(p.colors) && p.colors.length > 0
+      ? p.colors
+      : [p.colorLeft, p.colorMid, p.colorAccent].filter(
+          (c): c is string => typeof c === 'string' && c.length > 0,
+        );
+  const rawHighlight = p.colorHighlight ?? p.highlight ?? '#FAFEFF';
+  const derived = deriveMultiColorPalette(rawColors, rawHighlight);
+
+  const colorLeft = parseHexColorInput(p.colorLeft || '', true) ?? derived.colorLeft;
+  const colorMid = parseHexColorInput(p.colorMid || '', true) ?? derived.colorMid;
+  const colorAccent = parseHexColorInput(p.colorAccent || '', true) ?? derived.colorAccent;
+  const colorHighlight = derived.colorHighlight;
+  const rightReturnColor = parseHexColorInput(p.rightReturnColor || '', true) ?? derived.rightReturnColor;
+  const creviceTint = parseHexColorInput(p.creviceTint || '', true) ?? derived.creviceTint;
+
+  return {
+    colors: derived.colors,
+    colorLeft,
+    colorMid,
+    colorAccent,
+    colorHighlight,
+    highlight: colorHighlight,
+    rightReturnColor,
+    creviceTint,
+    washCenter: Number.isFinite(p.washCenter) ? Number(p.washCenter) : 0.6,
+    washWidth: Number.isFinite(p.washWidth) ? Number(p.washWidth) : 0.12,
+    washStrength: Number.isFinite(p.washStrength) ? Number(p.washStrength) : 0.64,
+    topAccentStrength: Number.isFinite(p.topAccentStrength) ? Number(p.topAccentStrength) : 0.34,
+    phaseOffset: Number.isFinite(p.phaseOffset) ? Number(p.phaseOffset) : 0,
+  };
+}
+
+/**
+ * Smoothly interpolate two full or partial studio palettes into a shader-ready palette object.
+ */
+export function interpolatePalettes(
+  paletteA: PaletteInput,
+  paletteB: PaletteInput,
+  t: number,
+): InterpolatedPalette {
+  const u = clampUnit(t);
+  const a = normalizePaletteInput(paletteA);
+  const b = normalizePaletteInput(paletteB);
+
+  const colors = interpolateColorStops(a.colors, b.colors, u);
+  const colorLeft = lerpHexColor(a.colorLeft, b.colorLeft, u);
+  const colorMid = lerpHexColor(a.colorMid, b.colorMid, u);
+  const colorAccent = lerpHexColor(a.colorAccent, b.colorAccent, u);
+  const colorHighlight = lerpHexColor(a.colorHighlight, b.colorHighlight, u);
+  const rightReturnColor = lerpHexColor(a.rightReturnColor, b.rightReturnColor, u);
+  const creviceTint = lerpHexColor(a.creviceTint, b.creviceTint, u);
+
+  return {
+    colors,
+    colorLeft,
+    colorMid,
+    colorAccent,
+    colorHighlight,
+    highlight: colorHighlight,
+    rightReturnColor,
+    creviceTint,
+    washCenter: a.washCenter + (b.washCenter - a.washCenter) * u,
+    washWidth: a.washWidth + (b.washWidth - a.washWidth) * u,
+    washStrength: a.washStrength + (b.washStrength - a.washStrength) * u,
+    topAccentStrength: a.topAccentStrength + (b.topAccentStrength - a.topAccentStrength) * u,
+    phaseOffset: a.phaseOffset + (b.phaseOffset - a.phaseOffset) * u,
+  };
+}
+
+/**
+ * Linearly interpolate two 4-number pattern parameter tuples.
+ */
+export function interpolatePatternParams(
+  paramsA: readonly number[],
+  paramsB: readonly number[],
+  t: number,
+): PatternParamTuple {
+  const u = clampUnit(t);
+  const tuple: number[] = [];
+  for (let i = 0; i < 4; i += 1) {
+    const rawA = paramsA?.[i];
+    const rawB = paramsB?.[i];
+    const hasA = rawA !== undefined && rawA !== null && Number.isFinite(Number(rawA));
+    const hasB = rawB !== undefined && rawB !== null && Number.isFinite(Number(rawB));
+    const a = hasA ? Number(rawA) : hasB ? Number(rawB) : 1;
+    const b = hasB ? Number(rawB) : a;
+    tuple.push(a + (b - a) * u);
+  }
+  return tuple as PatternParamTuple;
 }
 
 /**
