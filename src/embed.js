@@ -511,7 +511,15 @@ export function createFlutedSurface(containerEl, options = {}) {
   let currentDpr = 1;
 
   function cancelTransition() {
+    if (!activeTransition) return;
     activeTransition = null;
+    if (morphPatternNext && morphPatternBlend > 0.5) {
+      state.pattern = morphPatternNext;
+      state.patternParams = [...morphPatternParamsNext];
+    }
+    morphPatternNext = null;
+    morphPatternBlend = 0;
+    applyPatternUniforms();
   }
 
   function clearMedia() {
@@ -606,7 +614,7 @@ export function createFlutedSurface(containerEl, options = {}) {
       img.onload = () => {
         if (isDisposed || seq !== mediaLoadSeq) return;
         const tex = new THREE.Texture(img);
-        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.colorSpace = THREE.NoColorSpace;
         tex.minFilter = THREE.LinearFilter;
         tex.magFilter = THREE.LinearFilter;
         tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -1031,6 +1039,9 @@ export function createFlutedSurface(containerEl, options = {}) {
         : interpolatePatternParams(tr.fromPatternParams, tr.toPatternParams, easedT);
       morphPatch.patternNext = null;
       morphPatch.patternBlend = 0;
+    } else {
+      morphPatch.patternNext = null;
+      morphPatch.patternBlend = 0;
     }
 
     if (tr.hasMediaBlend) {
@@ -1150,6 +1161,9 @@ export function createFlutedSurface(containerEl, options = {}) {
 
   const onVisibilityChange = () => {
     isTabVisible = !document.hidden;
+    if (isTabVisible && (!state.pauseWhenOffscreen || isVisible)) {
+      renderNow();
+    }
     scheduleTick();
   };
   document.addEventListener('visibilitychange', onVisibilityChange);
@@ -1187,6 +1201,21 @@ export function createFlutedSurface(containerEl, options = {}) {
     update(nextOptions = {}) {
       if (isDisposed) return;
       cancelTransition();
+      if (
+        nextOptions.preset !== undefined ||
+        nextOptions.recipe !== undefined ||
+        nextOptions.pattern !== undefined
+      ) {
+        morphPatternNext = null;
+        morphPatternBlend = 0;
+      }
+      if (
+        nextOptions.mediaNeutralGlass !== undefined ||
+        nextOptions.preset !== undefined ||
+        nextOptions.recipe !== undefined
+      ) {
+        neutralGlassOverride = null;
+      }
       state = resolveSurfaceConfig(nextOptions, state);
       if (nextOptions.autoPlay === true) isPlaying = true;
       if (nextOptions.autoPlay === false) isPlaying = false;
@@ -1206,7 +1235,8 @@ export function createFlutedSurface(containerEl, options = {}) {
       if (isDisposed) return;
       cancelTransition();
       applyMorphStateInternal(morphOpts);
-      if (!shouldTick() || !rafId) {
+      const canPresentNow = isTabVisible && (!state.pauseWhenOffscreen || isVisible);
+      if (canPresentNow && (!shouldTick() || !rafId)) {
         renderNow();
       }
     },
@@ -1236,7 +1266,8 @@ export function createFlutedSurface(containerEl, options = {}) {
           hasExplicitMediaBlend = false;
         }
         backdropUniforms.u_mediaBlend.value = morphMediaBlend;
-        if (!shouldTick() || !rafId) {
+        const canPresentNow = isTabVisible && (!state.pauseWhenOffscreen || isVisible);
+        if (canPresentNow && (!shouldTick() || !rafId)) {
           renderNow();
         }
         return;
@@ -1260,7 +1291,8 @@ export function createFlutedSurface(containerEl, options = {}) {
       backdropUniforms.u_mediaBlend.value = morphMediaBlend;
 
       if (element === externalMediaEl) {
-        if (!shouldTick() || !rafId) {
+        const canPresentNow = isTabVisible && (!state.pauseWhenOffscreen || isVisible);
+        if (canPresentNow && (!shouldTick() || !rafId)) {
           renderNow();
         }
         return;
@@ -1300,7 +1332,10 @@ export function createFlutedSurface(containerEl, options = {}) {
             externalMediaCleanup();
             externalMediaCleanup = null;
           }
-          renderNow();
+          const canPresentNow = isTabVisible && (!state.pauseWhenOffscreen || isVisible);
+          if (canPresentNow) {
+            renderNow();
+          }
           return true;
         };
 
@@ -1323,7 +1358,7 @@ export function createFlutedSurface(containerEl, options = {}) {
           if (!(element.complete && w > 0 && h > 0)) return false;
 
           const tex = new THREE.Texture(element);
-          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.colorSpace = THREE.NoColorSpace;
           tex.minFilter = THREE.LinearFilter;
           tex.magFilter = THREE.LinearFilter;
           tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -1345,7 +1380,10 @@ export function createFlutedSurface(containerEl, options = {}) {
             externalMediaCleanup();
             externalMediaCleanup = null;
           }
-          renderNow();
+          const canPresentNow = isTabVisible && (!state.pauseWhenOffscreen || isVisible);
+          if (canPresentNow) {
+            renderNow();
+          }
           return true;
         };
 
